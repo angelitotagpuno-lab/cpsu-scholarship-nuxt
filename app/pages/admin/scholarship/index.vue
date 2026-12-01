@@ -285,6 +285,20 @@ const offeringColumns: TableColumn<ScholarshipOffering>[] = [
 			const offering = row.original;
 
 			return h("div", { class: "flex gap-2" }, [
+				// APPLICATION FORM MANAGEMENT
+				h(
+					resolveComponent("UButton"),
+					{
+						size: "xs",
+						variant: "soft",
+						color: "success",
+						icon: "i-lucide-file-pen-line",
+						to: `/admin/scholarship/forms/${encodeURIComponent(offering.id)}`,
+					},
+					() => "Forms",
+				),
+
+				// EDIT OFFERING
 				h(
 					resolveComponent("UButton"),
 					{
@@ -295,6 +309,8 @@ const offeringColumns: TableColumn<ScholarshipOffering>[] = [
 					},
 					() => "Edit",
 				),
+
+				// DELETE OFFERING
 				h(
 					resolveComponent("UButton"),
 					{

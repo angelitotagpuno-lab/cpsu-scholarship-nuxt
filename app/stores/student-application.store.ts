@@ -3,14 +3,30 @@ import { ref } from "vue";
 
 import { studentApplicationService } from "~/services/student-application.service";
 
+import { parseApiError, type ApiFieldError } from "~/utils/api-error";
+
 import type { Application, CreateApplicationPayload } from "~/types/application";
 
 export const useStudentApplicationStore = defineStore("student-application", () => {
 	const application = ref<Application | null>(null);
+
+	const fieldErrors = ref<ApiFieldError[]>([]);
+
 	const isSubmitting = ref(false);
+
 	const errorMessage = ref<string | null>(null);
 
+	/* =========================
+		 SUBMIT APPLICATION
+	========================= */
+
 	async function submitApplication(payload: CreateApplicationPayload): Promise<boolean> {
+		if (isSubmitting.value) {
+			return false;
+		}
+
+		fieldErrors.value = [];
+		application.value = null;
 		isSubmitting.value = true;
 		errorMessage.value = null;
 
@@ -21,29 +37,12 @@ export const useStudentApplicationStore = defineStore("student-application", () 
 
 			return true;
 		} catch (error: unknown) {
-			const err = error as {
-				data?: {
-					message?: string;
-					error?: string;
-				};
-				response?: {
-					_data?: {
-						message?: string;
-						error?: string;
-					};
-				};
-				message?: string;
-			};
+			const failure = parseApiError(error, "Failed to submit application.");
 
-			errorMessage.value =
-				err.data?.message ||
-				err.data?.error ||
-				err.response?._data?.message ||
-				err.response?._data?.error ||
-				err.message ||
-				"Failed to submit application.";
+			errorMessage.value = failure.message;
+			fieldErrors.value = failure.details;
 
-			console.error("Failed to submit student application:", error);
+			console.error("Submit application error:", error);
 
 			return false;
 		} finally {
@@ -51,7 +50,16 @@ export const useStudentApplicationStore = defineStore("student-application", () 
 		}
 	}
 
+	/* =========================
+		 RESET APPLICATION
+	========================= */
+
 	function reset() {
+		if (isSubmitting.value) {
+			return;
+		}
+
+		fieldErrors.value = [];
 		application.value = null;
 		isSubmitting.value = false;
 		errorMessage.value = null;
@@ -59,8 +67,10 @@ export const useStudentApplicationStore = defineStore("student-application", () 
 
 	return {
 		application,
+		fieldErrors,
 		isSubmitting,
 		errorMessage,
+
 		submitApplication,
 		reset,
 	};

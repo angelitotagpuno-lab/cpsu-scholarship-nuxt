@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, reactive } from "vue";
+import { computed, ref, reactive, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { NavigationMenuItem } from "@nuxt/ui";
 import { useAuthStore } from "~/stores/auth.store";
@@ -36,11 +36,13 @@ const items = computed<NavigationMenuItem[]>(() => [
 	{
 		label: "Scholarship Programs",
 		to: "/user/scholarships",
+		active: route.path.startsWith("/user/scholarships") || route.path.startsWith("/user/portal"),
 		icon: "i-lucide-book",
 	},
 	{
 		label: "Approved Applicants",
 		to: "/user/user-dashboard",
+		active: route.path.startsWith("/user/user-dashboard"),
 		icon: "i-lucide-users",
 	},
 	{
@@ -58,146 +60,212 @@ function toggleMenu(label?: string) {
 	if (!label) return;
 	mobileOpen[label] = !mobileOpen[label];
 }
+
+// Close mobile menu when navigating
+watch(
+	() => route.fullPath,
+	() => {
+		showMobileMenu.value = false;
+	},
+);
 </script>
 
 <template>
-	<div class="relative flex flex-col min-h-screen">
-		<!-- Header -->
-		<UHeader toggle-side="left">
+	<div class="relative flex h-dvh min-w-0 flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+		<!-- HEADER -->
+		<UHeader
+			:toggle="false"
+			class="shrink-0"
+		>
 			<template #title>
-				<div class="flex items-center gap-2">
+				<div class="flex min-w-0 items-center gap-2">
 					<NuxtImg
 						src="/ai-logo.png"
 						alt="CPSU Logo"
 						width="38"
 						height="38"
-						class="object-contain"
+						class="shrink-0 object-contain"
 					/>
 
-					<div class="font-semibold text-sm sm:text-base">CPSU Scholarship</div>
+					<div class="text-sm font-semibold sm:text-base">CPSU Scholarship</div>
 				</div>
 			</template>
 
-			<!-- Desktop Navigation -->
-			<div class="hidden sm:flex flex-1">
+			<!-- DESKTOP NAVIGATION -->
+			<div class="hidden min-w-0 flex-1 justify-center xl:flex">
 				<UNavigationMenu :items="items" />
 			</div>
 
-			<!-- Right Side -->
+			<!-- RIGHT SIDE -->
 			<template #right>
-				<UColorModeButton />
+				<div class="flex shrink-0 items-center gap-1 sm:gap-2">
+					<UColorModeButton />
 
-				<!-- Logout Desktop -->
-				<UButton
-					label="Logout"
-					icon="i-lucide-log-out"
-					color="error"
-					variant="ghost"
-					class="hidden sm:inline-flex"
-					@click="logout"
-				/>
+					<!-- DESKTOP LOGOUT -->
+					<UButton
+						label="Logout"
+						icon="i-lucide-log-out"
+						color="error"
+						variant="ghost"
+						class="hidden xl:inline-flex"
+						@click="logout"
+					/>
 
-				<!-- Mobile Menu Button -->
-				<UButton
-					icon="i-lucide-menu"
-					color="neutral"
-					variant="ghost"
-					class="sm:hidden"
-					@click="showMobileMenu = !showMobileMenu"
-				/>
+					<!-- MOBILE MENU BUTTON -->
+					<UButton
+						:icon="showMobileMenu ? 'i-lucide-x' : 'i-lucide-menu'"
+						color="neutral"
+						variant="ghost"
+						size="lg"
+						class="xl:hidden"
+						aria-label="Toggle navigation menu"
+						:aria-expanded="showMobileMenu"
+						@click="showMobileMenu = !showMobileMenu"
+					/>
+				</div>
 			</template>
 		</UHeader>
 
-		<!-- Mobile Menu -->
-		<transition name="fade">
+		<!-- MOBILE NAVIGATION -->
+		<Transition name="fade">
 			<div
 				v-if="showMobileMenu"
-				class="sm:hidden fixed inset-0 bg-white dark:bg-gray-800 z-50 overflow-y-auto"
+				class="absolute inset-0 z-50 flex min-h-0 flex-col bg-white dark:bg-slate-900 xl:hidden"
 			>
-				<div class="p-4 flex flex-col gap-2">
-					<ul class="flex flex-col divide-y divide-gray-200 dark:divide-gray-700">
+				<!-- MOBILE MENU HEADER -->
+				<div
+					class="flex shrink-0 items-center justify-between border-b border-slate-200 p-4 dark:border-slate-800"
+				>
+					<div class="flex items-center gap-3">
+						<NuxtImg
+							src="/ai-logo.png"
+							alt="CPSU Logo"
+							width="38"
+							height="38"
+							class="object-contain"
+						/>
+
+						<div>
+							<h2 class="text-sm font-semibold">CPSU Scholarship</h2>
+
+							<p class="text-xs text-slate-500">Student Portal</p>
+						</div>
+					</div>
+
+					<UButton
+						icon="i-lucide-x"
+						color="neutral"
+						variant="ghost"
+						size="lg"
+						aria-label="Close navigation menu"
+						@click="showMobileMenu = false"
+					/>
+				</div>
+
+				<!-- MOBILE MENU CONTENT -->
+				<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+					<ul class="space-y-2">
 						<li
 							v-for="(item, index) in items"
 							:key="String(item.label ?? item.to ?? index)"
 						>
-							<!-- Parent with children -->
+							<!-- PARENT WITH CHILDREN -->
 							<button
 								v-if="item.children"
-								class="w-full text-left px-4 py-3 hover:bg-gray-100 dark:hover:bg-gray-700 font-bold flex items-center justify-between"
+								class="flex w-full items-center justify-between rounded-lg px-4 py-3 text-left font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
 								@click="toggleMenu(item.label)"
 							>
-								<span class="flex items-center gap-2">
-									<i :class="item.icon"></i>
+								<span class="flex items-center gap-3">
+									<UIcon
+										v-if="item.icon"
+										:name="item.icon"
+										class="size-5"
+									/>
+
 									{{ item.label }}
 								</span>
 
-								<i
-									class="i-lucide-chevron-down transition-transform duration-200"
+								<UIcon
+									name="i-lucide-chevron-down"
+									class="size-4 transition-transform duration-200"
 									:class="{
 										'rotate-180': item.label && mobileOpen[item.label],
 									}"
-								></i>
+								/>
 							</button>
 
-							<!-- Parent without children -->
+							<!-- NAVIGATION LINK -->
 							<NuxtLink
 								v-else
 								:to="item.to"
-								class="block px-4 py-3 hover:bg-gray-100 dark:hover:bg-gray-700 font-bold"
+								:class="[
+									'block rounded-lg px-4 py-3 text-sm font-medium transition-colors',
+									item.active
+										? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+										: 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800',
+								]"
 								@click="showMobileMenu = false"
 							>
-								<span class="flex items-center gap-2">
-									<i :class="item.icon"></i>
+								<span class="flex items-center gap-3">
+									<UIcon
+										v-if="item.icon"
+										:name="item.icon"
+										class="size-5 shrink-0"
+									/>
+
 									{{ item.label }}
 								</span>
 							</NuxtLink>
 
-							<!-- Children -->
-							<transition name="slide-fade">
+							<!-- CHILDREN -->
+							<Transition name="slide-fade">
 								<div
 									v-if="item.children && item.label && mobileOpen[item.label]"
-									class="flex flex-col pl-8"
+									class="flex flex-col gap-1 pl-8"
 								>
 									<NuxtLink
 										v-for="child in item.children"
 										:key="child.label"
 										:to="child.to"
-										class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-700"
+										class="block rounded-lg px-4 py-3 text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
 										@click="showMobileMenu = false"
 									>
 										{{ child.label }}
 									</NuxtLink>
 								</div>
-							</transition>
+							</Transition>
 						</li>
 					</ul>
 
-					<!-- Logout Mobile -->
-					<div class="mt-6 border-t pt-4">
+					<!-- MOBILE LOGOUT -->
+					<div class="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
 						<UButton
 							label="Logout"
 							icon="i-lucide-log-out"
 							color="error"
-							variant="solid"
+							variant="soft"
+							size="lg"
 							block
 							@click="logout"
 						/>
 					</div>
 				</div>
 			</div>
-		</transition>
+		</Transition>
 
-		<!-- Page Content -->
-		<main class="flex-1 p-2 sm:p-4">
+		<!-- SCROLLABLE PAGE CONTENT -->
+		<main
+			class="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain p-2 sm:p-4"
+		>
 			<slot />
 		</main>
 	</div>
 </template>
 
-<style>
+<style scoped>
 .fade-enter-active,
 .fade-leave-active {
-	transition: opacity 0.2s;
+	transition: opacity 0.2s ease;
 }
 
 .fade-enter-from,
@@ -210,11 +278,7 @@ function toggleMenu(label?: string) {
 	transition: all 0.2s ease;
 }
 
-.slide-fade-enter-from {
-	opacity: 0;
-	transform: translateY(-5px);
-}
-
+.slide-fade-enter-from,
 .slide-fade-leave-to {
 	opacity: 0;
 	transform: translateY(-5px);

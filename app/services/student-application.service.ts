@@ -1,4 +1,3 @@
-import type { ApiResponse } from "~/types/api-response";
 import type { Application, CreateApplicationPayload } from "~/types/application";
 
 const api = () => {
@@ -10,24 +9,20 @@ const api = () => {
 	};
 };
 
+/* =========================
+	 SUBMIT APPLICATION
+========================= */
+
 // POST /api/v1/applications
 function store(body: CreateApplicationPayload): Promise<Application> {
 	return $fetch("/api/v1/applications", {
 		...api(),
 		method: "POST",
+		retry: 0,
 		body,
-	});
-}
-
-// Legacy endpoint: verify before using
-function myApplications(): Promise<ApiResponse<Application[]>> {
-	return $fetch("/api/applications/me", {
-		...api(),
-		method: "GET",
 	});
 }
 
 export const studentApplicationService = {
 	store,
-	myApplications,
 };

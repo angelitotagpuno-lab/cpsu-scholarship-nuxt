@@ -1,5 +1,9 @@
-import type { ApiResponse } from "~/types/api-response";
-import type { Application, ApplicationListResponse, ApplicationQuery } from "~/types/application";
+import type {
+	Application,
+	ApplicationListResponse,
+	ApplicationQuery,
+	CreateApplicationPayload,
+} from "~/types/application";
 
 const api = () => {
 	const config = useRuntimeConfig();
@@ -11,24 +15,16 @@ const api = () => {
 };
 
 /* =========================
-	 USER APPLICATIONS
-	 Existing functionality
+	 STUDENT APPLICATION
 ========================= */
 
-function store(form: FormData): Promise<ApiResponse<Application>> {
-	return $fetch("/api/applications", {
+// POST /api/v1/applications
+function store(body: CreateApplicationPayload): Promise<Application> {
+	return $fetch("/api/v1/applications", {
 		...api(),
 		method: "POST",
-		body: form,
-	});
-}
-
-// Existing student application list.
-// Endpoint must be verified against new API.
-function myApplications(): Promise<ApiResponse<Application[]>> {
-	return $fetch("/api/applications/me", {
-		...api(),
-		method: "GET",
+		body,
+		retry: 0,
 	});
 }
 
@@ -54,26 +50,30 @@ function show(id: string): Promise<Application> {
 }
 
 // ACCEPT APPLICATION
-function accept(id: string): Promise<unknown> {
+function accept(id: string): Promise<Application> {
 	return $fetch(`/api/v1/applications/${id}/accept`, {
 		...api(),
 		method: "POST",
+		retry: 0,
 	});
 }
 
 // REJECT APPLICATION
+// Existing endpoint retained for compatibility.
 function reject(id: string): Promise<unknown> {
 	return $fetch(`/api/v1/applications/${id}/reject`, {
 		...api(),
 		method: "POST",
+		retry: 0,
 	});
 }
 
 // ACCEPT MULTIPLE APPLICATIONS
-function acceptMultiple(ids: string[]): Promise<unknown> {
+function acceptMultiple(ids: string[]): Promise<{ data: Application[] }> {
 	return $fetch("/api/v1/applications/accept", {
 		...api(),
 		method: "POST",
+		retry: 0,
 		body: {
 			ids,
 		},
@@ -81,10 +81,12 @@ function acceptMultiple(ids: string[]): Promise<unknown> {
 }
 
 // DELETE APPLICATION
+// Existing endpoint retained for compatibility.
 function destroy(id: string): Promise<unknown> {
 	return $fetch(`/api/v1/applications/${id}`, {
 		...api(),
 		method: "DELETE",
+		retry: 0,
 	});
 }
 
@@ -92,9 +94,8 @@ function destroy(id: string): Promise<unknown> {
 	 COMPATIBILITY METHOD
 ========================= */
 
-// Supports existing code that calls
-// updateStatus(id, { status, reason }).
-// The new API has no general PATCH endpoint.
+// Supports existing components that call updateStatus.
+// The new API does not provide a general PATCH endpoint.
 function updateStatus(
 	id: string,
 	body: {
@@ -111,7 +112,6 @@ function updateStatus(
 
 export const applicationService = {
 	store,
-	myApplications,
 	index,
 	show,
 	accept,

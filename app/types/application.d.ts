@@ -1,3 +1,5 @@
+import type { FormAnswers } from "~/types/application-form";
+
 export type ApplicationStatus =
 	"pending" | "under_review" | "approved" | "accepted" | "rejected" | "cancelled";
 
@@ -14,7 +16,7 @@ export interface ApplicationAddress {
 	type: ApplicationAddressType;
 	province: string;
 	cityMunicipality: string;
-	barangay: string;
+	barangay?: string | null;
 	street: string | null;
 	zipCode: string;
 }
@@ -24,14 +26,14 @@ export interface ApplicationParent {
 	applicationId?: string;
 
 	type: ApplicationParentType;
-	vitalStatus: ParentVitalStatus;
+	vitalStatus?: ParentVitalStatus | null;
 
 	firstName: string;
 	lastName: string;
 	middleName?: string | null;
 	extName?: string | null;
-	occupation: string;
-	monthlyIncome: string;
+	occupation?: string | null;
+	monthlyIncome?: string | null;
 }
 
 export interface ApplicationCourse {
@@ -48,7 +50,6 @@ export interface ApplicationOffering {
 	amountPerSemester?: string;
 	isActive?: boolean;
 
-	// Optional scholarship program information
 	scholarshipProgram?: {
 		id: string;
 		name: string;
@@ -59,6 +60,13 @@ export interface ApplicationOffering {
 export interface Application {
 	id: string;
 	studentId: string;
+
+	// Versioned application fields
+	formVersionId?: string | null;
+	answers?: FormAnswers | null;
+
+	// Retained for compatibility with existing components.
+	// New API responses use offering.id and course?.id.
 	offeringId?: string;
 	courseId?: string;
 
@@ -69,17 +77,17 @@ export interface Application {
 
 	gender?: string;
 	birthdate?: string;
-	birthplace?: string;
-	citizenship?: string;
+	birthplace?: string | null;
+	citizenship?: string | null;
 	email?: string;
 	contactNumber?: string;
 	yearLevel?: string;
-	gwa?: string;
-	numberOfSiblings?: string;
+	gwa?: string | null;
+	numberOfSiblings?: string | null;
 
-	schoolSector?: string;
-	schoolName?: string;
-	schoolAddress?: string;
+	schoolSector?: string | null;
+	schoolName?: string | null;
+	schoolAddress?: string | null;
 	otherFinancialAssistance?: string | null;
 
 	pwdUrl?: string | null;
@@ -126,6 +134,10 @@ export interface ApplicationQuery {
 }
 
 export interface CreateApplicationPayload {
+	// Temporarily optional for compatibility until Phase 2.
+	formVersionId?: string;
+	answers?: FormAnswers;
+
 	studentId: string;
 	offeringId: string;
 	courseId: string;
@@ -137,18 +149,18 @@ export interface CreateApplicationPayload {
 
 	gender: string;
 	birthdate: string;
-	birthplace: string;
-	citizenship: string;
+	birthplace?: string | null;
+	citizenship?: string | null;
 	email: string;
 	contactNumber: string;
 
 	yearLevel: string;
-	gwa: string;
-	numberOfSiblings: string;
+	gwa?: string | null;
+	numberOfSiblings?: string | null;
 
-	schoolSector: string;
-	schoolName: string;
-	schoolAddress: string;
+	schoolSector?: string | null;
+	schoolName?: string | null;
+	schoolAddress?: string | null;
 	otherFinancialAssistance?: string | null;
 
 	pwdUrl?: string | null;
@@ -159,19 +171,26 @@ export interface CreateApplicationPayload {
 		type: ApplicationAddressType;
 		province: string;
 		cityMunicipality: string;
-		barangay: string;
-		street: string | null;
+		barangay?: string | null;
+		street?: string | null;
 		zipCode: string;
 	}[];
 
-	parents: {
+	parents?: {
 		type: ApplicationParentType;
-		vitalStatus: ParentVitalStatus;
+		vitalStatus?: ParentVitalStatus | null;
 		firstName: string;
 		lastName: string;
 		middleName?: string | null;
 		extName?: string | null;
-		occupation: string;
-		monthlyIncome: string;
+		occupation?: string | null;
+		monthlyIncome?: string | null;
 	}[];
+}
+
+// Strict payload for the new student application forms.
+// This will be used in Phase 2.
+export interface VersionedApplicationPayload extends CreateApplicationPayload {
+	formVersionId: string;
+	answers: FormAnswers;
 }
