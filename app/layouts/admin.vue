@@ -4,7 +4,7 @@ import { useRoute } from "vue-router";
 import type { NavigationMenuItem } from "@nuxt/ui";
 import { useAuthStore } from "~/stores/auth.store";
 
-const open = ref(true);
+const collapsed = ref(false);
 const showLogoutModal = ref(false);
 const isLoggingOut = ref(false);
 
@@ -56,7 +56,6 @@ const items: NavigationMenuItem[][] = [
 					icon: "i-lucide-file-check-2",
 					to: "/admin/applicants/recommendations",
 				},
-
 				{ label: "Scholars", icon: "i-lucide-medal", to: "/admin/scholars" },
 			],
 		},
@@ -95,7 +94,7 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 <template>
 	<UDashboardGroup class="h-screen bg-slate-50 dark:bg-slate-950">
 		<UDashboardSidebar
-			:collapsed="!open"
+			v-model:collapsed="collapsed"
 			collapsible
 			resizable
 			class="overflow-y-auto bg-white dark:bg-slate-900"
@@ -105,7 +104,7 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 				footer: 'border-t border-slate-200 dark:border-slate-800',
 			}"
 		>
-			<template #header="{ collapsed }">
+			<template #header>
 				<div class="flex w-full items-center justify-center p-3">
 					<div
 						v-if="!collapsed"
@@ -134,7 +133,7 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 				</div>
 			</template>
 
-			<template #default="{ collapsed }">
+			<template #default>
 				<div class="flex h-full flex-col justify-between py-2">
 					<UNavigationMenu
 						:collapsed="collapsed"
@@ -160,7 +159,7 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 				</div>
 			</template>
 
-			<template #footer="{ collapsed }">
+			<template #footer>
 				<UButton
 					:avatar="{ src: 'https://github.com/benjamincanac.png' }"
 					:label="collapsed ? undefined : 'Logout'"

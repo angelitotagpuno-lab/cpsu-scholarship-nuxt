@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 
 import { payoutService } from "~/services/payout.service";
+import { parseApiError } from "~/utils/api-error";
 
 import type { Payout, ClaimablePayoutPayload, ReleasePayoutPayload } from "~/types/payout";
 
@@ -11,124 +12,223 @@ export const usePayoutStore = defineStore("payout", () => {
 
 	const isLoading = ref(false);
 	const isSaving = ref(false);
+
 	const errorMessage = ref<string | null>(null);
 
-	function errorText(error: unknown): string {
-		const e = error as {
-			data?: { message?: string };
-			response?: {
-				_data?: { message?: string };
-			};
-			message?: string;
-		};
+	function updateLocalPayout(payout: Payout) {
+		const index = items.value.findIndex((record) => record.id === payout.id);
 
-		return e.data?.message || e.response?._data?.message || e.message || "Request failed";
+		if (index !== -1) {
+			items.value[index] = payout;
+		}
+
+		if (item.value?.id === payout.id) {
+			item.value = payout;
+		}
 	}
 
-	// GET student payouts
-	async function fetchMyPayouts() {
+	// GET authenticated student's payouts
+	async function fetchMyPayouts(): Promise<Payout[] | null> {
+		if (isLoading.value || isSaving.value) {
+			return null;
+		}
+
 		isLoading.value = true;
 		errorMessage.value = null;
+		items.value = [];
+		item.value = null;
 
 		try {
-			const res = await payoutService.me();
+			const response = await payoutService.me();
 
-			items.value = res.data;
+			items.value = response.data;
 
-			return res.data;
-		} catch (error) {
-			errorMessage.value = errorText(error);
+			return response.data;
+		} catch (error: unknown) {
+			const failure = parseApiError(error, "Failed to retrieve your payouts.");
+
+			errorMessage.value = failure.message;
 			items.value = [];
+
 			return null;
 		} finally {
 			isLoading.value = false;
 		}
 	}
 
-	// GET payout by ID (admin/personnel)
-	async function fetchPayout(id: string) {
+	// GET payout details
+	// Admin/personnel only
+	async function fetchPayout(id: string): Promise<Payout | null> {
+		if (isLoading.value || isSaving.value) {
+			return null;
+		}
+
 		isLoading.value = true;
 		errorMessage.value = null;
+		item.value = null;
 
 		try {
-			const res = await payoutService.show(id);
+			const response = await payoutService.show(id);
 
-			item.value = res;
+			item.value = response;
 
-			return res;
-		} catch (error) {
-			errorMessage.value = errorText(error);
+			return response;
+		} catch (error: unknown) {
+			const failure = parseApiError(error, "Failed to retrieve payout details.");
+
+			errorMessage.value = failure.message;
 			item.value = null;
+
 			return null;
 		} finally {
 			isLoading.value = false;
 		}
 	}
 
-	// POST open selected payouts
-	async function openClaimablePayouts(payload: ClaimablePayoutPayload) {
-		isSaving.value = true;
+	// POST open selected payouts for claiming
+	async function openClaimablePayouts(payload: ClaimablePayoutPayload): Promise<Payout[] | null> {
+		if (isSaving.value || isLoading.value) {
+			return null;
+		}
+
 		errorMessage.value = null;
 
+		const ids = [...new Set(payload.ids.map((id) => id.trim()).filter(Boolean))];
+
+		if (ids.length === 0) {
+			errorMessage.value = "Please select at least one payout.";
+
+			return null;
+		}
+
+		isSaving.value = true;
+
 		try {
-			const res = await payoutService.claimable(payload);
+			const response = await payoutService.claimable({
+				ids,
+			});
 
-			const updated = res.data;
-
-			for (const payout of updated) {
-				const index = items.value.findIndex((p) => p.id === payout.id);
-
-				if (index !== -1) {
-					items.value[index] = payout;
-				}
+			for (const payout of response.data) {
+				updateLocalPayout(payout);
 			}
 
-			return updated;
-		} catch (error) {
-			errorMessage.value = errorText(error);
+			return response.data;
+		} catch (error: unknown) {
+			const failure = parseApiError(error, "Failed to open selected payouts.");
+
+			errorMessage.value = failure.message;
+
 			return null;
 		} finally {
 			isSaving.value = false;
 		}
 	}
 
-	// POST release payout with check proof
-	async function releasePayout(id: string, payload: ReleasePayoutPayload) {
-		isSaving.value = true;
+	// POST submit check proof and release payout
+	// Authenticated student only
+	async function releasePayout(id: string, payload: ReleasePayoutPayload): Promise<Payout | null> {
+		if (isSaving.value || isLoading.value) {
+			return null;
+		}
+
 		errorMessage.value = null;
 
+		const checkNo = payload.checkNo.trim();
+
+		if (!checkNo) {
+			errorMessage.value = "Check number is required.";
+
+			return null;
+		}
+
+		if (checkNo.length > 100) {
+			errorMessage.value = "Check number must not exceed 100 characters.";
+
+			return null;
+		}
+
+		if (payload.file && !["image/jpeg", "image/png"].includes(payload.file.type)) {
+			errorMessage.value = "Please upload a JPEG or PNG check image.";
+
+			return null;
+		}
+
+		const existingPayout = items.value.find((payout) => payout.id === id);
+
+		if (
+			existingPayout &&
+			(existingPayout.status.toLowerCase() !== "pending" || !existingPayout.isClaimable)
+		) {
+			errorMessage.value = "This payout is not available for claiming.";
+
+			return null;
+		}
+
+		isSaving.value = true;
+
 		try {
-			const res = await payoutService.release(id, payload);
+			const response = await payoutService.release(id, {
+				checkNo,
+				file: payload.file,
+			});
 
-			const index = items.value.findIndex((p) => p.id === id);
+			updateLocalPayout(response);
 
-			if (index !== -1) {
-				items.value[index] = res;
-			}
+			item.value = response;
 
-			item.value = res;
+			return response;
+		} catch (error: unknown) {
+			const failure = parseApiError(error, "Failed to submit payout check proof.");
 
-			return res;
-		} catch (error) {
-			errorMessage.value = errorText(error);
+			errorMessage.value = failure.message;
+
 			return null;
 		} finally {
 			isSaving.value = false;
 		}
 	}
 
-	// Computed values
+	// Computed payout statistics
 	const totalPayouts = computed(() => items.value.length);
 
-	const pendingPayouts = computed(() => items.value.filter((p) => p.status === "pending"));
+	const pendingPayouts = computed(() =>
+		items.value.filter((payout) => payout.status.toLowerCase() === "pending"),
+	);
 
-	const claimablePayouts = computed(() => items.value.filter((p) => p.isClaimable));
+	const claimablePayouts = computed(() =>
+		items.value.filter((payout) => payout.status.toLowerCase() === "pending" && payout.isClaimable),
+	);
 
-	const totalAmount = computed(() => items.value.reduce((sum, p) => sum + Number(p.amount), 0));
+	const releasedPayouts = computed(() =>
+		items.value.filter((payout) => payout.status.toLowerCase() === "released"),
+	);
+
+	const totalAmount = computed(() =>
+		items.value.reduce((sum, payout) => sum + Number(payout.amount), 0),
+	);
+
+	const totalReleasedAmount = computed(() =>
+		releasedPayouts.value.reduce((sum, payout) => sum + Number(payout.amount), 0),
+	);
+
+	const totalClaimableAmount = computed(() =>
+		claimablePayouts.value.reduce((sum, payout) => sum + Number(payout.amount), 0),
+	);
+
+	function reset() {
+		if (isLoading.value || isSaving.value) {
+			return;
+		}
+
+		items.value = [];
+		item.value = null;
+		errorMessage.value = null;
+	}
 
 	return {
 		items,
 		item,
+
 		isLoading,
 		isSaving,
 		errorMessage,
@@ -136,11 +236,16 @@ export const usePayoutStore = defineStore("payout", () => {
 		totalPayouts,
 		pendingPayouts,
 		claimablePayouts,
+		releasedPayouts,
+
 		totalAmount,
+		totalReleasedAmount,
+		totalClaimableAmount,
 
 		fetchMyPayouts,
 		fetchPayout,
 		openClaimablePayouts,
 		releasePayout,
+		reset,
 	};
 });

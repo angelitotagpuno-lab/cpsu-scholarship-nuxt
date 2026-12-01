@@ -1,6 +1,8 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
+
 import { applicationService } from "~/services/application.service";
+import { parseApiError } from "~/utils/api-error";
 
 import type { Application, ApplicationMeta, ApplicationQuery } from "~/types/application";
 
@@ -21,53 +23,13 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 	});
 
 	function errorText(error: unknown): string {
-		const e = error as {
-			status?: number;
-			statusCode?: number;
-			statusMessage?: string;
-			data?: {
-				message?: string;
-				detail?: string;
-				error?: string;
-			};
-			response?: {
-				status?: number;
-				_data?: {
-					message?: string;
-					detail?: string;
-					error?: string;
-				};
-			};
-			message?: string;
-		};
-
-		const data = e.data ?? e.response?._data;
-		const status = e.status ?? e.statusCode ?? e.response?.status;
-
-		console.error("Application API error:", {
-			status,
-			response: data,
-			originalError: error,
-		});
-
-		const message =
-			data?.message ||
-			data?.detail ||
-			data?.error ||
-			e.statusMessage ||
-			e.message ||
-			"Request failed";
-
-		if (status === 500) {
-			return `Server error (500): ${message}. Check the backend Worker logs.`;
-		}
-
-		return message;
+		return parseApiError(error).message;
 	}
 
 	/* =========================
 			 GET ALL APPLICATIONS
 		========================= */
+
 	async function fetchApplications() {
 		isLoading.value = true;
 		errorMessage.value = null;
@@ -81,6 +43,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 			return true;
 		} catch (error) {
 			errorMessage.value = errorText(error);
+
 			items.value = [];
 			meta.value = null;
 
@@ -95,6 +58,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 	/* =========================
 			 GET ONE APPLICATION
 		========================= */
+
 	async function getApplication(id: string) {
 		isLoading.value = true;
 		errorMessage.value = null;
@@ -120,6 +84,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 	/* =========================
 			 ACCEPT APPLICATION
 		========================= */
+
 	async function acceptApplication(id: string) {
 		isSaving.value = true;
 		errorMessage.value = null;
@@ -127,9 +92,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 		try {
 			await applicationService.accept(id);
 
-			const refreshed = await fetchApplications();
-
-			if (!refreshed) return false;
+			await fetchApplications();
 
 			return true;
 		} catch (error) {
@@ -146,6 +109,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 	/* =========================
 			 REJECT APPLICATION
 		========================= */
+
 	async function rejectApplication(id: string) {
 		isSaving.value = true;
 		errorMessage.value = null;
@@ -153,9 +117,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 		try {
 			await applicationService.reject(id);
 
-			const refreshed = await fetchApplications();
-
-			if (!refreshed) return false;
+			await fetchApplications();
 
 			return true;
 		} catch (error) {
@@ -172,9 +134,11 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 	/* =========================
 			 ACCEPT MULTIPLE
 		========================= */
+
 	async function acceptMultiple(ids: string[]) {
 		if (!ids.length) {
 			errorMessage.value = "No applications selected";
+
 			return false;
 		}
 
@@ -184,9 +148,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 		try {
 			await applicationService.acceptMultiple(ids);
 
-			const refreshed = await fetchApplications();
-
-			if (!refreshed) return false;
+			await fetchApplications();
 
 			return true;
 		} catch (error) {
@@ -203,6 +165,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 	/* =========================
 			 DELETE APPLICATION
 		========================= */
+
 	async function deleteApplication(id: string) {
 		isSaving.value = true;
 		errorMessage.value = null;
@@ -210,9 +173,7 @@ export const useAdminApplicationStore = defineStore("admin-application", () => {
 		try {
 			await applicationService.destroy(id);
 
-			const refreshed = await fetchApplications();
-
-			if (!refreshed) return false;
+			await fetchApplications();
 
 			return true;
 		} catch (error) {

@@ -11,7 +11,7 @@ export interface RegisterResponse {
 	access_token: string;
 }
 
-export interface ApiResponse<T> {
+export interface AuthApiResponse<T> {
 	success: boolean;
 	data: T;
 }

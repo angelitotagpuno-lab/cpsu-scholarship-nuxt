@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import StudentPayoutPortal from "~/components/StudentPayoutPortal.vue";
-
 definePageMeta({
 	layout: "user-header",
+	middleware: [
+		() =>
+			navigateTo("/user/user-liquidation", {
+				replace: true,
+			}),
+	],
 });
 </script>
 
 <template>
-	<StudentPayoutPortal program="TES" />
-	<LoginFooter />
+	<div />
 </template>
