@@ -68,7 +68,7 @@ onMounted(loadData);
 		>
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-3">
-					<UDashboardSidebarCollapse />
+					<UDashboardSidebarCollapse class="hidden lg:inline-flex" />
 
 					<div>
 						<h1 class="text-xl font-bold text-slate-900 dark:text-white">
