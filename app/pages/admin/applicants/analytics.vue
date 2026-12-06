@@ -13,7 +13,7 @@ definePageMeta({
 			class="rounded-lg bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
 		>
 			<div class="flex items-center gap-3">
-				<UDashboardSidebarCollapse />
+				<UDashboardSidebarCollapse class="hidden lg:inline-flex" />
 
 				<div>
 					<h1 class="text-xl font-bold text-slate-900 dark:text-white">Scholarship Analytics</h1>

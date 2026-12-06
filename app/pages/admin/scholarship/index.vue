@@ -649,7 +649,7 @@ onMounted(async () => {
 		>
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex min-w-0 items-center gap-3">
-					<UDashboardSidebarCollapse />
+					<UDashboardSidebarCollapse class="hidden lg:inline-flex" />
 
 					<div class="min-w-0">
 						<h1 class="text-xl font-bold text-slate-900 dark:text-white">Scholarship Management</h1>

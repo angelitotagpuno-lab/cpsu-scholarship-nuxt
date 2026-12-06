@@ -1,15 +1,25 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import type { NavigationMenuItem } from "@nuxt/ui";
 import { useAuthStore } from "~/stores/auth.store";
 
 const collapsed = ref(false);
+const mobileOpen = ref(false);
 const showLogoutModal = ref(false);
 const isLoggingOut = ref(false);
 
 const route = useRoute();
 const store = useAuthStore();
+const toast = useToast();
+
+// Close mobile navigation after changing pages.
+watch(
+	() => route.fullPath,
+	() => {
+		mobileOpen.value = false;
+	},
+);
 
 async function logout() {
 	if (isLoggingOut.value) return;
@@ -21,8 +31,13 @@ async function logout() {
 
 		if (success) {
 			showLogoutModal.value = false;
+			mobileOpen.value = false;
 		} else {
-			alert(store.errorMessage || "Logout failed. Please try again.");
+			toast.add({
+				title: "Logout failed",
+				description: store.errorMessage || "Please try again.",
+				color: "error",
+			});
 		}
 	} finally {
 		isLoggingOut.value = false;
@@ -30,22 +45,42 @@ async function logout() {
 }
 
 function openLogoutConfirm() {
+	mobileOpen.value = false;
 	showLogoutModal.value = true;
 }
 
 const items: NavigationMenuItem[][] = [
 	[
-		{ label: "Dashboard", icon: "i-lucide-layout-dashboard", to: "/admin/home" },
-		{ label: "Personnel", icon: "i-lucide-id-card", to: "/admin/personnel" },
-		{ label: "Programs", icon: "i-lucide-grid", to: "/admin/scholarship" },
-		{ label: "Student Roster", icon: "i-lucide-clipboard-list", to: "/admin/student-roster" },
-
+		{
+			label: "Dashboard",
+			icon: "i-lucide-layout-dashboard",
+			to: "/admin/home",
+		},
+		{
+			label: "Personnel",
+			icon: "i-lucide-id-card",
+			to: "/admin/personnel",
+		},
+		{
+			label: "Programs",
+			icon: "i-lucide-grid",
+			to: "/admin/scholarship",
+		},
+		{
+			label: "Student Roster",
+			icon: "i-lucide-clipboard-list",
+			to: "/admin/student-roster",
+		},
 		{
 			label: "Students",
 			icon: "i-lucide-graduation-cap",
 			type: "trigger",
 			children: [
-				{ label: "Applicants", icon: "i-lucide-file-user", to: "/admin/applicants" },
+				{
+					label: "Applicants",
+					icon: "i-lucide-file-user",
+					to: "/admin/applicants",
+				},
 				{
 					label: "Analytics",
 					icon: "i-lucide-chart-no-axes-combined",
@@ -56,27 +91,54 @@ const items: NavigationMenuItem[][] = [
 					icon: "i-lucide-file-check-2",
 					to: "/admin/applicants/recommendations",
 				},
-				{ label: "Scholars", icon: "i-lucide-medal", to: "/admin/scholars" },
+				{
+					label: "Scholars",
+					icon: "i-lucide-medal",
+					to: "/admin/scholars",
+				},
 			],
 		},
-		{ label: "Courses", icon: "i-lucide-book-open", to: "/admin/courses" },
-		{ label: "Files", icon: "i-lucide-folder-open", to: "/admin/files" },
+		{
+			label: "Courses",
+			icon: "i-lucide-book-open",
+			to: "/admin/courses",
+		},
+		{
+			label: "Scholarship Tracking",
+			icon: "i-lucide-clipboard-list",
+			to: "/admin/scholarship-tracking",
+		},
+		{
+			label: "Files",
+			icon: "i-lucide-folder-open",
+			to: "/admin/files",
+		},
 		{
 			label: "Liquidation Records",
 			icon: "i-lucide-receipt-text",
 			type: "trigger",
 			children: [
-				{ label: "TDP", icon: "i-lucide-file-spreadsheet", to: "/admin/liquidation/tdp" },
-				{ label: "TES", icon: "i-lucide-file-text", to: "/admin/liquidation/tes" },
+				{
+					label: "TDP",
+					icon: "i-lucide-file-spreadsheet",
+					to: "/admin/liquidation/tdp",
+				},
+				{
+					label: "TES",
+					icon: "i-lucide-file-text",
+					to: "/admin/liquidation/tes",
+				},
 			],
 		},
 	],
 ];
 
-function markActiveItems(items: NavigationMenuItem[]): NavigationMenuItem[] {
-	return items.map((item) => {
+function markActiveItems(menuItems: NavigationMenuItem[]): NavigationMenuItem[] {
+	return menuItems.map((item) => {
 		const children = item.children ? markActiveItems(item.children) : undefined;
+
 		const hasActiveChild = children?.some((child) => child.active) ?? false;
+
 		const isActive = route.path === item.to;
 
 		return {
@@ -89,38 +151,51 @@ function markActiveItems(items: NavigationMenuItem[]): NavigationMenuItem[] {
 }
 
 const reactiveItems = computed(() => items.map((group) => markActiveItems(group)));
+
+const navigationUi = {
+	link: "rounded-md text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-slate-300 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300",
+	linkLeadingIcon:
+		"text-slate-400 group-data-[active=true]:text-emerald-600 dark:group-data-[active=true]:text-emerald-400",
+	linkLabel: "font-medium",
+};
 </script>
 
 <template>
-	<UDashboardGroup class="h-screen bg-slate-50 dark:bg-slate-950">
+	<UDashboardGroup class="h-dvh overflow-hidden bg-slate-50 dark:bg-slate-950">
+		<!-- RESPONSIVE SIDEBAR -->
 		<UDashboardSidebar
 			v-model:collapsed="collapsed"
+			v-model:open="mobileOpen"
 			collapsible
 			resizable
-			class="overflow-y-auto bg-white dark:bg-slate-900"
+			mode="slideover"
+			class="bg-white dark:bg-slate-900"
 			:ui="{
 				root: 'border-r border-slate-200 dark:border-slate-800',
 				header: 'border-b border-slate-200 dark:border-slate-800',
+				body: 'min-h-0 overflow-y-auto',
 				footer: 'border-t border-slate-200 dark:border-slate-800',
 			}"
 		>
-			<template #header>
+			<!-- SIDEBAR HEADER -->
+			<template #header="{ collapsed: sidebarCollapsed }">
 				<div class="flex w-full items-center justify-center p-3">
 					<div
-						v-if="!collapsed"
+						v-if="!sidebarCollapsed || mobileOpen"
 						class="flex items-center gap-2"
 					>
-						<div class="rounded-md bg-emerald-600 p-2 text-white">
+						<div class="shrink-0 rounded-md bg-emerald-600 p-2 text-white">
 							<UIcon
 								name="i-lucide-shield-check"
 								class="size-5"
 							/>
 						</div>
 
-						<div>
+						<div class="min-w-0">
 							<h1 class="text-base font-bold tracking-wide text-slate-900 dark:text-white">
 								Admin Panel
 							</h1>
+
 							<p class="text-xs text-slate-500 dark:text-slate-400">Scholarship System</p>
 						</div>
 					</div>
@@ -133,24 +208,20 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 				</div>
 			</template>
 
-			<template #default>
-				<div class="flex h-full flex-col justify-between py-2">
+			<!-- NAVIGATION LINKS -->
+			<template #default="{ collapsed: sidebarCollapsed }">
+				<div class="flex min-h-0 flex-1 flex-col gap-4 py-2">
 					<UNavigationMenu
-						:collapsed="collapsed"
-						:items="reactiveItems[0]"
+						:collapsed="mobileOpen ? false : sidebarCollapsed"
+						:items="reactiveItems"
 						orientation="vertical"
-						class="px-2"
-						:ui="{
-							link: 'rounded-md text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-slate-300 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300',
-							linkLeadingIcon:
-								'text-slate-400 group-data-[active=true]:text-emerald-600 dark:group-data-[active=true]:text-emerald-400',
-							linkLabel: 'font-medium',
-						}"
+						class="w-full px-2"
+						:ui="navigationUi"
 					/>
 
 					<div
-						v-if="!collapsed"
-						class="mt-4 px-3"
+						v-if="!sidebarCollapsed || mobileOpen"
+						class="mt-auto px-3"
 					>
 						<div class="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/70">
 							<UColorModeButton class="w-full justify-start" />
@@ -159,29 +230,68 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 				</div>
 			</template>
 
-			<template #footer>
+			<!-- SIDEBAR FOOTER -->
+			<template #footer="{ collapsed: sidebarCollapsed }">
 				<UButton
-					:avatar="{ src: 'https://github.com/benjamincanac.png' }"
-					:label="collapsed ? undefined : 'Logout'"
+					:label="sidebarCollapsed && !mobileOpen ? undefined : 'Logout'"
 					icon="i-lucide-log-out"
 					color="neutral"
 					variant="ghost"
+					aria-label="Logout"
 					class="w-full justify-start text-slate-600 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:text-slate-300 dark:hover:bg-rose-950/30 dark:hover:text-rose-300"
-					:block="collapsed"
+					:block="sidebarCollapsed && !mobileOpen"
 					@click="openLogoutConfirm"
 				/>
 			</template>
 		</UDashboardSidebar>
 
-		<UDashboardPanel class="flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
-			<div class="flex-1 overflow-y-auto">
+		<!-- MAIN DASHBOARD PANEL -->
+		<UDashboardPanel class="min-w-0 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+			<!-- MOBILE NAVBAR -->
+			<header
+				class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-3 dark:border-slate-800 dark:bg-slate-900 lg:hidden"
+			>
+				<div class="flex min-w-0 items-center gap-3">
+					<!-- HAMBURGER BUTTON -->
+					<UButton
+						icon="i-lucide-menu"
+						color="neutral"
+						variant="ghost"
+						size="lg"
+						aria-label="Open navigation menu"
+						:aria-expanded="mobileOpen"
+						@click="mobileOpen = !mobileOpen"
+					/>
+
+					<div class="shrink-0 rounded-md bg-emerald-600 p-2 text-white">
+						<UIcon
+							name="i-lucide-shield-check"
+							class="size-5"
+						/>
+					</div>
+
+					<div class="min-w-0">
+						<h1 class="truncate text-sm font-bold text-slate-900 dark:text-white">Admin Panel</h1>
+
+						<p class="truncate text-xs text-slate-500 dark:text-slate-400">Scholarship System</p>
+					</div>
+				</div>
+
+				<UColorModeButton class="shrink-0" />
+			</header>
+
+			<!-- PAGE CONTENT -->
+			<main class="min-h-0 min-w-0 flex-1 overflow-y-auto">
 				<slot />
-			</div>
+			</main>
 		</UDashboardPanel>
 
+		<!-- LOGOUT CONFIRMATION MODAL -->
 		<UModal
 			v-model:open="showLogoutModal"
 			title="Confirm Logout"
+			:dismissible="!isLoggingOut"
+			:close="!isLoggingOut"
 		>
 			<template #body>
 				<div class="space-y-5">
@@ -189,7 +299,7 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 						class="rounded-lg bg-rose-50 p-4 ring-1 ring-rose-100 dark:bg-rose-950/30 dark:ring-rose-900"
 					>
 						<div class="flex items-start gap-3">
-							<div class="rounded-md bg-rose-600 p-2 text-white">
+							<div class="shrink-0 rounded-md bg-rose-600 p-2 text-white">
 								<UIcon
 									name="i-lucide-log-out"
 									class="size-5"
@@ -200,6 +310,7 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 								<h3 class="text-base font-semibold text-slate-900 dark:text-white">
 									Log out of admin panel?
 								</h3>
+
 								<p class="text-sm text-slate-500 dark:text-slate-400">
 									You will be redirected to the login page.
 								</p>
@@ -207,7 +318,9 @@ const reactiveItems = computed(() => items.map((group) => markActiveItems(group)
 						</div>
 					</div>
 
-					<div class="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+					<div
+						class="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800"
+					>
 						<UButton
 							label="Cancel"
 							color="neutral"

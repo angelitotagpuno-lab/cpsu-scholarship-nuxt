@@ -1,3 +1,4 @@
+<!-- eslint-disable vue/operator-linebreak -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import type { TableColumn } from "@nuxt/ui";
@@ -26,6 +27,11 @@ const toast = useToast();
 ========================= */
 
 const activeTab = ref<ApplicantTab>("overall");
+const allApplications = ref<Application[]>([]);
+const page = ref(1);
+const pageSize = 50;
+const isLoadingAll = ref(false);
+const loadError = ref<string | null>(null);
 
 const selected = ref<Application | null>(null);
 
@@ -50,6 +56,7 @@ let detailRequest = 0;
 ========================= */
 
 const columns: TableColumn<Application>[] = [
+	{ id: "rowNumber", header: "No." },
 	{ accessorKey: "firstName", header: "Name" },
 	{ id: "program", header: "Scholarship Program" },
 	{ accessorKey: "course", header: "Course" },
@@ -62,11 +69,9 @@ const columns: TableColumn<Application>[] = [
 	 PAGINATION
 ========================= */
 
-const totalRecords = computed(() => store.meta?.total ?? 0);
-
-const currentPage = computed(() => store.meta?.page ?? 1);
-
-const totalPages = computed(() => store.meta?.totalPages ?? 0);
+const totalRecords = computed(() => matchingApplications.value.length);
+const totalPages = computed(() => Math.ceil(totalRecords.value / pageSize));
+const currentPage = computed(() => page.value);
 
 /* =========================
 	 SCHOLARSHIP PROGRAM
@@ -104,15 +109,19 @@ function getProgramType(app: Application): "tdp" | "tes" | "unknown" {
 	 APPLICATION FILTERS
 ========================= */
 
-const tdpApplications = computed(() => store.items.filter((app) => getProgramType(app) === "tdp"));
-
-const tesApplications = computed(() => store.items.filter((app) => getProgramType(app) === "tes"));
-
-const unknownApplications = computed(() =>
-	store.items.filter((app) => getProgramType(app) === "unknown"),
+const tdpApplications = computed(() =>
+	allApplications.value.filter((app) => getProgramType(app) === "tdp"),
 );
 
-const filteredApplications = computed(() => {
+const tesApplications = computed(() =>
+	allApplications.value.filter((app) => getProgramType(app) === "tes"),
+);
+
+const unknownApplications = computed(() =>
+	allApplications.value.filter((app) => getProgramType(app) === "unknown"),
+);
+
+const matchingApplications = computed(() => {
 	switch (activeTab.value) {
 		case "tdp":
 			return tdpApplications.value;
@@ -121,8 +130,13 @@ const filteredApplications = computed(() => {
 			return tesApplications.value;
 
 		default:
-			return store.items;
+			return allApplications.value;
 	}
+});
+
+const filteredApplications = computed(() => {
+	const start = (page.value - 1) * pageSize;
+	return matchingApplications.value.slice(start, start + pageSize);
 });
 
 /* =========================
@@ -162,7 +176,7 @@ const tabs = computed(() => [
 	{
 		value: "overall" as const,
 		label: "Overall Applicants",
-		count: store.items.length,
+		count: allApplications.value.length,
 	},
 	{
 		value: "tdp" as const,
@@ -181,8 +195,9 @@ const tabs = computed(() => [
 ========================= */
 
 onMounted(async () => {
+	store.query.search = "";
 	const results = await Promise.all([
-		store.fetchApplications(),
+		loadAllApplications(),
 
 		scholarshipStore.fetchAll({
 			page: 1,
@@ -266,6 +281,7 @@ function getProgramColor(app: Application) {
 
 function changeTab(tab: ApplicantTab) {
 	activeTab.value = tab;
+	page.value = 1;
 	selectedIds.value = [];
 }
 
@@ -392,13 +408,13 @@ const dynamicAnswers = computed(() => {
 ========================= */
 
 function requestAction(action: "accept" | "reject" | "delete") {
-	if (store.isSaving) return;
+	if (store.isSaving || isLoadingAll.value) return;
 
 	confirmAction.value = action;
 }
 
 async function executeAction() {
-	if (!confirmAction.value || store.isSaving) return;
+	if (!confirmAction.value || store.isSaving || isLoadingAll.value) return;
 
 	const action = confirmAction.value;
 
@@ -471,33 +487,61 @@ async function executeAction() {
 
 	detailRequest++;
 	isLoadingFormVersion.value = false;
+	await loadAllApplications();
 }
 
 /* =========================
 	 SEARCH
 ========================= */
 
-async function handleSearch() {
-	store.query.page = 1;
-	store.query.search = search.value.trim();
-
+// Fetch every server page before applying the local program filter.
+// Keep the existing store/service contract; do not invent API filters.
+async function loadAllApplications() {
+	if (isLoadingAll.value) return;
+	isLoadingAll.value = true;
+	loadError.value = null;
 	selectedIds.value = [];
-
-	await store.fetchApplications();
+	const records = new Map<string, Application>();
+	try {
+		store.query.perPage = pageSize;
+		let serverPage = 1;
+		while (true) {
+			store.query.page = serverPage;
+			await store.fetchApplications();
+			if (store.errorMessage) throw new Error(store.errorMessage);
+			if (!store.meta || store.meta.page !== serverPage) {
+				throw new Error("Unexpected application pagination response.");
+			}
+			for (const app of store.items) records.set(app.id, app);
+			if (!store.meta.hasNext) break;
+			if (!store.items.length || serverPage >= store.meta.totalPages) {
+				throw new Error("Inconsistent application pagination response.");
+			}
+			serverPage++;
+		}
+		allApplications.value = [...records.values()];
+		page.value = Math.min(page.value, Math.max(1, totalPages.value));
+	} catch (error) {
+		allApplications.value = [];
+		page.value = 1;
+		loadError.value = error instanceof Error ? error.message : "Unable to load applicants.";
+	} finally {
+		store.query.page = 1;
+		isLoadingAll.value = false;
+	}
 }
 
-/* =========================
-	 PAGINATION ACTIONS
-========================= */
+async function handleSearch() {
+	if (isLoadingAll.value || store.isSaving) return;
+	page.value = 1;
+	store.query.search = search.value.trim();
+	await loadAllApplications();
+}
 
-async function changePage(page: number) {
-	if (page < 1 || store.isLoading) return;
-
-	store.query.page = page;
-
+function changePage(nextPage: number) {
+	if (nextPage < 1 || nextPage > totalPages.value || isLoadingAll.value || store.isSaving) return;
+	page.value = nextPage;
 	selectedIds.value = [];
-
-	await store.fetchApplications();
 }
 
 /* =========================
@@ -508,7 +552,7 @@ async function refreshApplications() {
 	selectedIds.value = [];
 
 	await Promise.all([
-		store.fetchApplications(),
+		loadAllApplications(),
 
 		scholarshipStore.fetchAll({
 			page: 1,
@@ -548,7 +592,7 @@ function toggleAll(checked: boolean) {
 		>
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div class="flex items-center gap-3">
-					<UDashboardSidebarCollapse />
+					<UDashboardSidebarCollapse class="hidden lg:inline-flex" />
 
 					<div>
 						<h1 class="text-xl font-bold text-slate-900 dark:text-white">Applicants</h1>
@@ -579,7 +623,7 @@ function toggleAll(checked: boolean) {
 				size="lg"
 				block
 				class="justify-between"
-				:disabled="store.isSaving"
+				:disabled="store.isSaving || isLoadingAll"
 				@click="changeTab(tab.value)"
 			>
 				<span>{{ tab.label }}</span>
@@ -602,8 +646,10 @@ function toggleAll(checked: boolean) {
 					</h2>
 
 					<p class="text-sm text-slate-500 dark:text-slate-400">
-						Showing {{ filteredApplications.length }}
-						applicants on the current page
+						Showing {{ totalRecords ? (currentPage - 1) * pageSize + 1 : 0 }}–{{
+							Math.min(currentPage * pageSize, totalRecords)
+						}}
+						of {{ totalRecords }} applicants
 					</p>
 				</div>
 
@@ -622,15 +668,15 @@ function toggleAll(checked: boolean) {
 					icon="i-lucide-search"
 					placeholder="Search applicants..."
 					class="w-full sm:max-w-sm"
-					:disabled="store.isSaving"
+					:disabled="store.isSaving || isLoadingAll"
 					@keyup.enter="handleSearch"
 				/>
 
 				<UButton
 					label="Search"
 					color="primary"
-					:loading="store.isLoading"
-					:disabled="store.isSaving"
+					:loading="store.isLoading || isLoadingAll"
+					:disabled="store.isSaving || isLoadingAll"
 					@click="handleSearch"
 				/>
 
@@ -639,8 +685,8 @@ function toggleAll(checked: boolean) {
 					icon="i-lucide-refresh-cw"
 					color="neutral"
 					variant="outline"
-					:loading="store.isLoading || scholarshipStore.loading"
-					:disabled="store.isSaving"
+					:loading="store.isLoading || isLoadingAll || scholarshipStore.loading"
+					:disabled="store.isSaving || isLoadingAll"
 					@click="refreshApplications"
 				/>
 
@@ -649,7 +695,7 @@ function toggleAll(checked: boolean) {
 					:label="`Approve Selected (${selectedIds.length})`"
 					icon="i-lucide-check-check"
 					color="success"
-					:disabled="store.isSaving || store.isLoading"
+					:disabled="store.isSaving || store.isLoading || isLoadingAll"
 					@click="confirmAction = 'bulk'"
 				/>
 			</div>
@@ -666,9 +712,9 @@ function toggleAll(checked: boolean) {
 
 			<!-- APPLICATION ERROR -->
 			<UAlert
-				v-if="store.errorMessage"
+				v-if="loadError || store.errorMessage"
 				title="Application error"
-				:description="store.errorMessage"
+				:description="loadError || store.errorMessage || undefined"
 				color="error"
 				variant="soft"
 				class="mb-4"
@@ -688,7 +734,7 @@ function toggleAll(checked: boolean) {
 			<UAlert
 				v-if="unknownApplications.length"
 				title="Unidentified scholarship programs"
-				:description="`${unknownApplications.length} application(s) on this page could not be matched to TDP or TES. They remain visible under Overall Applicants.`"
+				:description="`${unknownApplications.length} application(s) in the loaded results could not be matched to TDP or TES. They remain visible under Overall Applicants.`"
 				color="warning"
 				variant="soft"
 				class="mb-4"
@@ -703,7 +749,7 @@ function toggleAll(checked: boolean) {
 				>
 					<UCheckbox
 						:model-value="allPendingSelected"
-						:disabled="store.isSaving || store.isLoading"
+						:disabled="store.isSaving || store.isLoading || isLoadingAll"
 						@update:model-value="toggleAll($event === true)"
 					/>
 
@@ -715,16 +761,23 @@ function toggleAll(checked: boolean) {
 				<UTable
 					:data="filteredApplications"
 					:columns="columns"
-					:loading="store.isLoading || scholarshipStore.loading"
+					:loading="store.isLoading || isLoadingAll || scholarshipStore.loading"
 					class="min-w-[850px]"
 				>
+					<!-- ROW NUMBER -->
+					<template #rowNumber-cell="{ row }">
+						<span class="font-medium tabular-nums text-slate-500 dark:text-slate-400">
+							{{ (currentPage - 1) * pageSize + row.index + 1 }}
+						</span>
+					</template>
+
 					<!-- APPLICANT NAME -->
 					<template #firstName-cell="{ row }">
 						<div class="flex items-center gap-3">
 							<UCheckbox
 								v-if="canApprove(row.original)"
 								:model-value="selectedIds.includes(row.original.id)"
-								:disabled="store.isSaving || store.isLoading"
+								:disabled="store.isSaving || store.isLoading || isLoadingAll"
 								@update:model-value="toggleSelected(row.original.id, $event === true)"
 							/>
 
@@ -772,7 +825,7 @@ function toggleAll(checked: boolean) {
 							size="sm"
 							color="primary"
 							variant="soft"
-							:disabled="store.isSaving"
+							:disabled="store.isSaving || isLoadingAll"
 							@click="openView(row.original)"
 						/>
 					</template>
@@ -780,7 +833,13 @@ function toggleAll(checked: boolean) {
 
 				<!-- EMPTY STATE -->
 				<div
-					v-if="!store.isLoading && !scholarshipStore.loading && !filteredApplications.length"
+					v-if="
+						// eslint-disable-next-line vue/operator-linebreak
+						!(store.isLoading || isLoadingAll) &&
+						// eslint-disable-next-line vue/operator-linebreak
+						!scholarshipStore.loading &&
+						!filteredApplications.length
+					"
 					class="p-8 text-center text-sm text-slate-500"
 				>
 					No applicants found in this view on the current page.
@@ -800,7 +859,7 @@ function toggleAll(checked: boolean) {
 						icon="i-lucide-chevron-left"
 						color="neutral"
 						variant="outline"
-						:disabled="!store.meta?.hasPrev || store.isLoading || store.isSaving"
+						:disabled="currentPage <= 1 || store.isLoading || isLoadingAll || store.isSaving"
 						@click="changePage(currentPage - 1)"
 					/>
 
@@ -809,7 +868,9 @@ function toggleAll(checked: boolean) {
 						trailing-icon="i-lucide-chevron-right"
 						color="neutral"
 						variant="outline"
-						:disabled="!store.meta?.hasNext || store.isLoading || store.isSaving"
+						:disabled="
+							currentPage >= totalPages || store.isLoading || isLoadingAll || store.isSaving
+						"
 						@click="changePage(currentPage + 1)"
 					/>
 				</div>
@@ -1263,7 +1324,7 @@ function toggleAll(checked: boolean) {
 						icon="i-lucide-trash-2"
 						color="error"
 						variant="soft"
-						:disabled="store.isSaving"
+						:disabled="store.isSaving || isLoadingAll"
 						@click="requestAction('delete')"
 					/>
 
@@ -1272,7 +1333,7 @@ function toggleAll(checked: boolean) {
 							label="Close"
 							color="neutral"
 							variant="outline"
-							:disabled="store.isSaving"
+							:disabled="store.isSaving || isLoadingAll"
 							@click="showModal = false"
 						/>
 
@@ -1281,7 +1342,7 @@ function toggleAll(checked: boolean) {
 								label="Reject"
 								icon="i-lucide-x"
 								color="error"
-								:disabled="store.isSaving"
+								:disabled="store.isSaving || isLoadingAll"
 								@click="requestAction('reject')"
 							/>
 
@@ -1406,7 +1467,7 @@ function toggleAll(checked: boolean) {
 						label="Cancel"
 						color="neutral"
 						variant="outline"
-						:disabled="store.isSaving"
+						:disabled="store.isSaving || isLoadingAll"
 						@click="confirmAction = null"
 					/>
 
@@ -1414,7 +1475,7 @@ function toggleAll(checked: boolean) {
 						label="Confirm"
 						:color="confirmAction === 'reject' || confirmAction === 'delete' ? 'error' : 'success'"
 						:loading="store.isSaving"
-						:disabled="store.isSaving"
+						:disabled="store.isSaving || isLoadingAll"
 						@click="executeAction"
 					/>
 				</div>
