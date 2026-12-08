@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, h, resolveComponent } from "vue";
 
-import { useEligibilitySuggestionStore } from "~/stores/eligibility-suggestion.store";
+import type { TableColumn } from "@nuxt/ui";
 
-import type { Application } from "~/types/application";
 import type { ScholarshipProgram } from "~/types/scholarship";
 import type { ScholarshipOffering } from "~/types/scholarship-offering";
+import type { EligibilitySuggestion } from "~/types/eligibility-suggestion";
+
+import { useEligibilitySuggestionStore } from "~/stores/eligibility-suggestion.store";
+import { useAdminApplicationStore } from "~/stores/application.store";
 
 const props = defineProps<{
 	offerings: ScholarshipOffering[];
@@ -13,107 +16,193 @@ const props = defineProps<{
 }>();
 
 const store = useEligibilitySuggestionStore();
+
+const applicationStore = useAdminApplicationStore();
+
 const toast = useToast();
 
-type ProgramFilter = "all" | "tes" | "tdp";
-
-const program = ref<ProgramFilter>("all");
-const selectedOfferingId = ref("");
-const showGenerateModal = ref(false);
-
-const isBusy = computed(() => store.isLoading || store.isGenerating);
+const UBadge = resolveComponent("UBadge");
 
 /* =========================
-	 SCHOLARSHIP PROGRAMS
+   STATE
 ========================= */
 
-function getProgramName(offering: ScholarshipOffering): string {
-	const matched = props.scholarshipPrograms.find(
-		(item) => item.id === offering.scholarshipProgramId,
-	);
+const selectedProgram = ref<string>("TES");
 
-	return matched?.name ?? "Scholarship Offering";
-}
+const selectedOfferingId = ref("");
 
-function getProgramType(offering: ScholarshipOffering): "tes" | "tdp" | "unknown" {
-	const name = getProgramName(offering).trim().toLowerCase();
+const search = ref("");
 
-	if (name === "tes" || name.includes("tertiary education subsidy")) {
-		return "tes";
-	}
+const priorityFilter = ref("all");
 
-	if (name === "tdp" || name.includes("tulong dunong")) {
-		return "tdp";
-	}
+const page = ref(1);
 
-	return "unknown";
-}
+const pageSize = ref(20);
 
-const tesCount = computed(
-	() => props.offerings.filter((item) => getProgramType(item) === "tes").length,
-);
+const showConfirmModal = ref(false);
 
-const tdpCount = computed(
-	() => props.offerings.filter((item) => getProgramType(item) === "tdp").length,
-);
+const confirmAction = ref<"generate" | "regenerate">("generate");
+
+const isSubmitting = ref(false);
+
+const applicantRefreshWarning = ref("");
+
+/* =========================
+   PROGRAM FILTER
+========================= */
+
+const programTabs = [
+	{
+		label: "TES",
+		value: "TES",
+	},
+	{
+		label: "TDP",
+		value: "TDP",
+	},
+];
 
 const filteredOfferings = computed(() => {
-	if (program.value === "all") {
-		return props.offerings;
-	}
+	const programIds = props.scholarshipPrograms
+		.filter((program) => {
+			const name = program.name.trim().toUpperCase();
+			if (selectedProgram.value === "TES") {
+				return name === "TES" || name.includes("TERTIARY EDUCATION SUBSIDY");
+			}
+			if (selectedProgram.value === "TDP") {
+				return name === "TDP" || name.includes("TULONG DUNONG");
+			}
+			return false;
+		})
+		.map((program) => program.id);
 
-	return props.offerings.filter((item) => getProgramType(item) === program.value);
+	return props.offerings.filter(
+		(offering) =>
+			offering.scholarshipProgramId !== null && programIds.includes(offering.scholarshipProgramId),
+	);
 });
+
+function getOfferingStatus(offering: ScholarshipOffering) {
+	if (offering.isArchived) return "Archived";
+
+	if (offering.isActive) return "Open";
+
+	return "Closed";
+}
 
 const offeringOptions = computed(() =>
 	filteredOfferings.value.map((offering) => ({
-		label: `${getProgramName(offering)} — SY ${offering.schoolYear} — ${
-			offering.isArchived ? "Archived" : offering.isActive ? "Active" : "Inactive"
-		} — ${offering.id.slice(0, 8)}`,
+		label: `${offering.schoolYear} — ${getOfferingStatus(offering)}`,
 		value: offering.id,
 	})),
 );
 
-const selectedOffering = computed(
-	() => props.offerings.find((item) => item.id === selectedOfferingId.value) ?? null,
+const selectedOffering = computed(() =>
+	filteredOfferings.value.find((offering) => offering.id === selectedOfferingId.value),
 );
 
-const canGenerate = computed(() => {
-	const offering = selectedOffering.value;
+const isBusy = computed(() => store.isBusy || isSubmitting.value);
 
-	return (
-		!!offering &&
-		!offering.isActive &&
-		!offering.isArchived &&
-		store.offeringId === offering.id &&
-		store.hasLoadedRuns &&
-		!store.hasExistingRun &&
-		!store.isLoading &&
-		!store.isGenerating
-	);
+/* =========================
+   OFFERING STATUS
+========================= */
+
+const offeringStatus = computed(() => {
+	if (!selectedOffering.value) {
+		return "Not selected";
+	}
+
+	return getOfferingStatus(selectedOffering.value);
+});
+
+const offeringStatusColor = computed<"neutral" | "success" | "warning">(() => {
+	if (selectedOffering.value?.isArchived) {
+		return "neutral";
+	}
+
+	if (selectedOffering.value?.isActive) {
+		return "success";
+	}
+
+	return "warning";
 });
 
 /* =========================
-	 OFFERING SELECTION
+   ACTION PERMISSIONS
 ========================= */
 
-function changeProgram(value: ProgramFilter) {
-	if (isBusy.value) return;
+const canGenerate = computed(
+	() =>
+		!!selectedOffering.value &&
+		!selectedOffering.value.isActive &&
+		store.offeringId === selectedOfferingId.value &&
+		store.hasLoadedRuns &&
+		!store.hasExistingRun &&
+		!isBusy.value,
+);
 
-	program.value = value;
+const canRegenerate = computed(
+	() =>
+		!!selectedOffering.value &&
+		!selectedOffering.value.isActive &&
+		store.offeringId === selectedOfferingId.value &&
+		store.hasLoadedRuns &&
+		store.isRecoverableRun &&
+		!isBusy.value,
+);
 
-	if (!filteredOfferings.value.some((item) => item.id === selectedOfferingId.value)) {
-		selectedOfferingId.value = "";
+/* =========================
+   SAVED RUNS
+========================= */
+
+const runOptions = computed(() =>
+	store.runs.map((item) => ({
+		label: `${formatDate(item.run.generatedAt)} — ${item.run.suggestedCount} applicants`,
+		value: item.run.id,
+	})),
+);
+
+const selectedRunId = computed(() => store.selectedRun?.run.id ?? "");
+
+async function changeRun(runId: string | undefined) {
+	if (!runId || !selectedOfferingId.value || isBusy.value) {
+		return;
 	}
+
+	await store.fetchRun(selectedOfferingId.value, runId);
 }
+
+/* =========================
+   WATCH OFFERINGS
+========================= */
+
+watch(
+	filteredOfferings,
+	(offerings) => {
+		const exists = offerings.some((item) => item.id === selectedOfferingId.value);
+
+		if (!exists) {
+			selectedOfferingId.value =
+				offerings.find((item) => !item.isActive && !item.isArchived)?.id ?? offerings[0]?.id ?? "";
+		}
+	},
+	{ immediate: true },
+);
 
 watch(
 	selectedOfferingId,
 	async (id) => {
-		showGenerateModal.value = false;
+		search.value = "";
+
+		priorityFilter.value = "all";
+
+		page.value = 1;
+
+		applicantRefreshWarning.value = "";
 
 		if (!id) {
 			store.reset();
+
 			return;
 		}
 
@@ -122,130 +211,125 @@ watch(
 	{ immediate: true },
 );
 
-watch(filteredOfferings, (items) => {
-	if (
-		!isBusy.value &&
-		selectedOfferingId.value &&
-		!items.some((item) => item.id === selectedOfferingId.value)
-	) {
-		selectedOfferingId.value = "";
-	}
-});
-
 /* =========================
-	 SAVED RECOMMENDATION RUNS
+   STATISTICS
 ========================= */
 
-const runOptions = computed(() =>
-	store.runs.map((item) => ({
-		label: `${formatDate(item.run.generatedAt)} — ${item.run.suggestedCount} suggested`,
-		value: item.run.id,
-	})),
-);
-
-const selectedRunId = computed(() => store.selectedRun?.run.id ?? "");
-
-async function selectRun(id: string) {
-	if (!selectedOfferingId.value || !id) return;
-
-	await store.fetchRun(selectedOfferingId.value, id);
-}
-
-async function refreshRuns() {
-	if (!selectedOfferingId.value || isBusy.value) return;
-
-	await store.fetchRuns(selectedOfferingId.value);
-}
+const statistics = computed(() => [
+	{
+		label: "Total Ranked",
+		value: store.totalSuggested,
+		icon: "i-lucide-users",
+		color: "text-blue-600 dark:text-blue-400",
+		background: "bg-blue-50 dark:bg-blue-950/40",
+	},
+	{
+		label: "3 Priority Points",
+		value: store.threePriorityCount,
+		icon: "i-lucide-award",
+		color: "text-green-600 dark:text-green-400",
+		background: "bg-green-50 dark:bg-green-950/40",
+	},
+	{
+		label: "2 Priority Points",
+		value: store.twoPriorityCount,
+		icon: "i-lucide-shield-check",
+		color: "text-indigo-600 dark:text-indigo-400",
+		background: "bg-indigo-50 dark:bg-indigo-950/40",
+	},
+	{
+		label: "1 Priority Point",
+		value: store.onePriorityCount,
+		icon: "i-lucide-user-check",
+		color: "text-amber-600 dark:text-amber-400",
+		background: "bg-amber-50 dark:bg-amber-950/40",
+	},
+	{
+		label: "0 Priority Points",
+		value: store.zeroPriorityCount,
+		icon: "i-lucide-user-round",
+		color: "text-slate-600 dark:text-slate-400",
+		background: "bg-slate-100 dark:bg-slate-800",
+	},
+]);
 
 /* =========================
-	 GENERATE RECOMMENDATIONS
+   HELPERS
 ========================= */
 
-function openGenerateConfirmation() {
-	if (!canGenerate.value) return;
+function formatDate(value?: string | null) {
+	if (!value) return "—";
 
-	showGenerateModal.value = true;
-}
+	const date = new Date(value);
 
-async function generateRecommendations() {
-	if (!canGenerate.value || !selectedOffering.value) {
-		return;
+	if (Number.isNaN(date.getTime())) {
+		return "—";
 	}
 
-	const id = selectedOffering.value.id;
-
-	const result = await store.generateSuggestions(id);
-
-	showGenerateModal.value = false;
-
-	if (!result) {
-		toast.add({
-			title: "Unable to generate recommendations",
-			description: store.error?.message ?? "Please refresh the saved runs and try again.",
-			color: "error",
-		});
-
-		return;
-	}
-
-	toast.add({
-		title: "Recommendations generated",
-		description: `${result.run.suggestedCount} applicant(s) suggested for manual review.`,
-		color: "success",
+	return date.toLocaleString("en-PH", {
+		year: "numeric",
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
 	});
 }
 
-/* =========================
-	 DISPLAY HELPERS
-========================= */
+function getApplicantName(item: EligibilitySuggestion) {
+	const applicant = item.application;
 
-const rankedSuggestions = computed(() => [...store.suggestions].sort((a, b) => a.rank - b.rank));
-
-const isHistoricalRun = computed(() => {
-	const criteria = store.selectedRun?.run.criteriaSnapshot;
-
-	return (
-		!!criteria &&
-		(criteria.maxGwa !== undefined || criteria.maxAnnualFamilyIncomeExclusive !== undefined)
-	);
-});
-
-function fullName(app: Application): string {
-	return [app.firstName, app.middleName, app.lastName, app.extName].filter(Boolean).join(" ");
+	return [applicant.lastName, applicant.firstName, applicant.middleName].filter(Boolean).join(", ");
 }
 
-function formatDate(value: string): string {
-	const date = new Date(value);
-
-	if (Number.isNaN(date.getTime())) return "N/A";
-
-	return new Intl.DateTimeFormat("en-PH", {
-		dateStyle: "medium",
-		timeStyle: "short",
-	}).format(date);
+function getCourse(item: EligibilitySuggestion) {
+	return item.application.course?.abbreviation || item.application.course?.name || "—";
 }
 
-function getProofLabel(proof: string): string {
-	switch (proof) {
-		case "fourPs":
-			return "4Ps";
-		case "ip":
-			return "IP";
-		case "pwd":
-			return "PWD";
-		default:
-			return proof;
-	}
+function getProofLabel(proof: string) {
+	const labels: Record<string, string> = {
+		fourPs: "4Ps",
+		ip: "IP",
+		pwd: "PWD",
+
+		// Historical proof names.
+		fourPsUrl: "4Ps (Historical)",
+		ipUrl: "IP (Historical)",
+		pwdUrl: "PWD (Historical)",
+	};
+
+	return labels[proof] ?? proof;
 }
 
 function getProofColor(proof: string) {
 	switch (proof) {
 		case "fourPs":
-			return "info";
-		case "ip":
-			return "warning";
-		case "pwd":
+		case "fourPsUrl":
 			return "success";
+
+		case "ip":
+		case "ipUrl":
+			return "info";
+
+		case "pwd":
+		case "pwdUrl":
+			return "warning";
+
+		default:
+			return "neutral";
+	}
+}
+
+function getPriorityColor(count: number) {
+	switch (count) {
+		case 3:
+			return "success";
+
+		case 2:
+			return "info";
+
+		case 1:
+			return "warning";
+
 		default:
 			return "neutral";
 	}
@@ -256,563 +340,825 @@ function getStatusColor(status: string) {
 		case "approved":
 		case "accepted":
 			return "success";
+
 		case "under_review":
+			return "info";
+
+		case "pending":
 			return "warning";
+
 		case "rejected":
 			return "error";
+
 		default:
 			return "neutral";
 	}
 }
 
-function formatCurrency(value: number | string | null): string {
-	if (value === null || String(value).trim() === "") {
-		return "N/A";
-	}
-
-	const amount = Number(value);
-
-	if (!Number.isFinite(amount)) return "N/A";
-
-	return new Intl.NumberFormat("en-PH", {
-		style: "currency",
-		currency: "PHP",
-	}).format(amount);
+function getStatusLabel(status: string) {
+	return status.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-const generatedBy = computed(() => {
-	const user = store.selectedRun?.generatedByUser;
+/* =========================
+   FILTERS
+========================= */
 
-	if (!user) return "Unavailable";
+const priorityOptions = [
+	{
+		label: "All Priority Points",
+		value: "all",
+	},
+	{
+		label: "3 Priority Points",
+		value: "3",
+	},
+	{
+		label: "2 Priority Points",
+		value: "2",
+	},
+	{
+		label: "1 Priority Point",
+		value: "1",
+	},
+	{
+		label: "0 Priority Points",
+		value: "0",
+	},
+];
 
-	return (
-		user.name ||
-		[user.firstName, user.lastName].filter(Boolean).join(" ") ||
-		user.email ||
-		"Unavailable"
-	);
+const pageSizeOptions = [
+	{ label: "10 per page", value: 10 },
+	{ label: "20 per page", value: 20 },
+	{ label: "50 per page", value: 50 },
+	{ label: "100 per page", value: 100 },
+];
+
+const filteredSuggestions = computed(() => {
+	const keyword = search.value.trim().toLowerCase();
+
+	return store.suggestions.filter((item) => {
+		const matchesPriority =
+			priorityFilter.value === "all" || item.priorityCount === Number(priorityFilter.value);
+
+		const searchableText = [
+			getApplicantName(item),
+			item.application.email,
+			getCourse(item),
+			String(item.rank),
+		]
+			.filter(Boolean)
+			.join(" ")
+			.toLowerCase();
+
+		const matchesSearch = !keyword || searchableText.includes(keyword);
+
+		return matchesPriority && matchesSearch;
+	});
 });
+
+const paginatedSuggestions = computed(() => {
+	const start = (page.value - 1) * pageSize.value;
+
+	return filteredSuggestions.value.slice(start, start + pageSize.value);
+});
+
+const totalPages = computed(() =>
+	Math.max(1, Math.ceil(filteredSuggestions.value.length / pageSize.value)),
+);
+
+const firstDisplayed = computed(() =>
+	filteredSuggestions.value.length ? (page.value - 1) * pageSize.value + 1 : 0,
+);
+
+const lastDisplayed = computed(() =>
+	Math.min(page.value * pageSize.value, filteredSuggestions.value.length),
+);
+
+watch([search, priorityFilter, pageSize], () => {
+	page.value = 1;
+});
+
+watch(totalPages, (value) => {
+	if (page.value > value) {
+		page.value = value;
+	}
+});
+
+watch(selectedRunId, () => {
+	page.value = 1;
+});
+
+/* =========================
+   TABLE COLUMNS
+========================= */
+
+const columns: TableColumn<EligibilitySuggestion>[] = [
+	{
+		accessorKey: "rank",
+
+		header: "Rank",
+
+		cell: ({ row }) =>
+			h(
+				"span",
+				{
+					class: "font-semibold tabular-nums text-slate-900 dark:text-white",
+				},
+				String(row.original.rank),
+			),
+	},
+	{
+		id: "applicant",
+
+		header: "Applicant",
+
+		cell: ({ row }) =>
+			h(
+				"div",
+				{
+					class: "min-w-40",
+				},
+				[
+					h(
+						"p",
+						{
+							class: "font-medium text-slate-900 dark:text-white",
+						},
+						getApplicantName(row.original),
+					),
+
+					h(
+						"p",
+						{
+							class: "max-w-56 truncate text-xs text-slate-500",
+						},
+						row.original.application.email ?? "—",
+					),
+				],
+			),
+	},
+	{
+		id: "course",
+
+		header: "Course",
+
+		cell: ({ row }) => getCourse(row.original),
+	},
+	{
+		id: "yearLevel",
+
+		header: "Year Level",
+
+		cell: ({ row }) => String(row.original.application.yearLevel ?? "—"),
+	},
+	{
+		accessorKey: "priorityCount",
+
+		header: "Priority Points",
+
+		cell: ({ row }) =>
+			h(
+				UBadge,
+				{
+					color: getPriorityColor(row.original.priorityCount),
+
+					variant: "soft",
+				},
+				() => `${row.original.priorityCount} / 3`,
+			),
+	},
+	{
+		accessorKey: "priorityProofs",
+
+		header: "Priority Categories",
+
+		cell: ({ row }) => {
+			const proofs = row.original.priorityProofs ?? [];
+
+			if (!proofs.length) {
+				return h(
+					UBadge,
+					{
+						color: "neutral",
+						variant: "soft",
+					},
+					() => "No Priority",
+				);
+			}
+
+			return h(
+				"div",
+				{
+					class: "flex flex-wrap gap-1",
+				},
+				proofs.map((proof) =>
+					h(
+						UBadge,
+						{
+							key: proof,
+
+							color: getProofColor(proof),
+
+							variant: "soft",
+						},
+						() => getProofLabel(proof),
+					),
+				),
+			);
+		},
+	},
+	{
+		id: "status",
+
+		header: "Status",
+
+		cell: ({ row }) => {
+			const status = row.original.application.status;
+
+			return h(
+				UBadge,
+				{
+					color: getStatusColor(status),
+
+					variant: "soft",
+				},
+				() => getStatusLabel(status),
+			);
+		},
+	},
+];
+
+/* =========================
+   REFRESH APPLICANTS
+========================= */
+
+async function refreshApplicants() {
+	applicantRefreshWarning.value = "";
+
+	try {
+		const result = await applicationStore.fetchApplications();
+
+		if (result === false) {
+			throw new Error("Unable to refresh applicants.");
+		}
+	} catch {
+		applicantRefreshWarning.value =
+			"Unable to refresh the applicant list. Refresh the Applicants page before reviewing or approving applications.";
+	}
+}
+
+/* =========================
+   REFRESH RECOMMENDATIONS
+========================= */
+
+async function refreshRecommendations() {
+	if (!selectedOfferingId.value || isBusy.value) {
+		return;
+	}
+
+	await store.fetchRuns(selectedOfferingId.value);
+
+	await refreshApplicants();
+}
+
+/* =========================
+   CONFIRMATION MODAL
+========================= */
+
+function openConfirmation(action: "generate" | "regenerate") {
+	if (action === "generate" && !canGenerate.value) {
+		return;
+	}
+
+	if (action === "regenerate" && !canRegenerate.value) {
+		return;
+	}
+
+	confirmAction.value = action;
+
+	showConfirmModal.value = true;
+}
+
+const confirmationTitle = computed(() =>
+	confirmAction.value === "generate" ? "Generate Recommendations" : "Regenerate Recommendations",
+);
+
+const confirmationDescription = computed(() =>
+	confirmAction.value === "generate"
+		? "Generate and save the ranking of all pending applicants, including applicants with zero priority points."
+		: "Replace the existing ranking to recover applicants excluded by the previous minimum priority requirement.",
+);
+
+/* =========================
+   EXECUTE ACTION
+========================= */
+
+async function executeAction() {
+	if (isBusy.value || !selectedOfferingId.value) {
+		return;
+	}
+
+	const action = confirmAction.value;
+
+	if (action === "generate" && !canGenerate.value) {
+		return;
+	}
+
+	if (action === "regenerate" && !canRegenerate.value) {
+		return;
+	}
+
+	const id = selectedOfferingId.value;
+
+	const runId = selectedRunId.value;
+
+	isSubmitting.value = true;
+
+	applicantRefreshWarning.value = "";
+
+	try {
+		const result =
+			action === "generate"
+				? await store.generateSuggestions(id)
+				: await store.regenerateSuggestions(id, runId);
+
+		// Refresh applicants even after an uncertain
+		// write failure because the server may have
+		// committed the operation.
+
+		await refreshApplicants();
+
+		if (!result) {
+			showConfirmModal.value = false;
+
+			toast.add({
+				title: "Unable to confirm operation",
+				description:
+					store.error?.message ||
+					"Review the refreshed saved run before attempting another operation.",
+				color: "warning",
+			});
+
+			return;
+		}
+
+		const refreshed = await store.fetchRuns(id);
+
+		showConfirmModal.value = false;
+
+		page.value = 1;
+
+		search.value = "";
+
+		priorityFilter.value = "all";
+
+		toast.add({
+			title: action === "generate" ? "Recommendations Generated" : "Recommendations Regenerated",
+
+			description: `${result.run.suggestedCount} applicants have been ranked.`,
+
+			color: "success",
+		});
+
+		if (!refreshed) {
+			toast.add({
+				title: "Refresh Required",
+				description:
+					"The ranking was saved, but the latest saved results could not be loaded. Use Refresh Results.",
+				color: "warning",
+			});
+		}
+	} finally {
+		isSubmitting.value = false;
+	}
+}
 </script>
 
 <template>
-	<div class="min-w-0 space-y-5">
-		<!-- PROGRAM FILTERS -->
-		<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-			<UButton
-				:variant="program === 'all' ? 'solid' : 'outline'"
-				:color="program === 'all' ? 'primary' : 'neutral'"
-				:disabled="isBusy"
-				size="lg"
-				block
-				class="justify-between"
-				@click="changeProgram('all')"
-			>
-				<span>All Offerings</span>
-				<UBadge
-					color="neutral"
-					variant="soft"
-				>
-					{{ offerings.length }}
-				</UBadge>
-			</UButton>
+	<div class="min-w-0 space-y-6">
+		<!-- PROGRAM AND OFFERING FILTER -->
 
-			<UButton
-				:variant="program === 'tes' ? 'solid' : 'outline'"
-				:color="program === 'tes' ? 'primary' : 'neutral'"
-				:disabled="isBusy"
-				size="lg"
-				block
-				class="justify-between"
-				@click="changeProgram('tes')"
-			>
-				<span>TES Offerings</span>
-				<UBadge
-					color="neutral"
-					variant="soft"
-				>
-					{{ tesCount }}
-				</UBadge>
-			</UButton>
-
-			<UButton
-				:variant="program === 'tdp' ? 'solid' : 'outline'"
-				:color="program === 'tdp' ? 'primary' : 'neutral'"
-				:disabled="isBusy"
-				size="lg"
-				block
-				class="justify-between"
-				@click="changeProgram('tdp')"
-			>
-				<span>TDP Offerings</span>
-				<UBadge
-					color="neutral"
-					variant="soft"
-				>
-					{{ tdpCount }}
-				</UBadge>
-			</UButton>
-		</div>
-
-		<!-- OFFERING SELECTION -->
 		<UCard>
-			<template #header>
-				<h2 class="font-semibold">Scholarship Offering</h2>
+			<div class="space-y-5">
+				<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<div>
+						<h2 class="font-semibold text-slate-900 dark:text-white">
+							Scholarship Recommendations
+						</h2>
 
-				<p class="text-sm text-slate-500">
-					Select an offering to view or generate recommendations.
-				</p>
-			</template>
+						<p class="mt-1 text-sm text-slate-500">
+							Select a scholarship program and offering to review its rankings.
+						</p>
+					</div>
 
-			<div class="space-y-4">
-				<UFormField label="Select Scholarship Offering">
-					<USelect
-						v-model="selectedOfferingId"
-						:items="offeringOptions"
+					<UTabs
+						v-model="selectedProgram"
+						:items="programTabs"
+						:content="false"
 						:disabled="isBusy"
-						placeholder="Choose an offering"
-						class="w-full"
+						class="w-full sm:w-48"
 					/>
-				</UFormField>
+				</div>
 
-				<div
-					v-if="selectedOffering"
-					class="grid gap-3 rounded-lg bg-slate-50 p-4 sm:grid-cols-3 dark:bg-slate-800"
-				>
-					<div>
-						<p class="text-xs text-slate-500">Program</p>
-						<p class="font-semibold">
-							{{ getProgramName(selectedOffering) }}
-						</p>
-					</div>
+				<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+					<UFormField label="Scholarship Offering">
+						<USelect
+							v-model="selectedOfferingId"
+							:items="offeringOptions"
+							:disabled="isBusy"
+							placeholder="Select an offering"
+							class="w-full"
+						/>
+					</UFormField>
 
-					<div>
-						<p class="text-xs text-slate-500">School Year</p>
-						<p class="font-semibold">
-							{{ selectedOffering.schoolYear }}
-						</p>
-					</div>
-
-					<div>
-						<p class="mb-1 text-xs text-slate-500">Offering Status</p>
-
-						<UBadge
-							:color="
-								selectedOffering.isArchived
-									? 'neutral'
-									: selectedOffering.isActive
-										? 'success'
-										: 'warning'
-							"
-							variant="soft"
-						>
-							{{
-								selectedOffering.isArchived
-									? "Archived"
-									: selectedOffering.isActive
-										? "Active"
-										: "Inactive"
-							}}
-						</UBadge>
-					</div>
+					<UFormField label="Offering Status">
+						<div class="flex h-9 items-center">
+							<UBadge
+								:color="offeringStatusColor"
+								variant="soft"
+								size="lg"
+							>
+								{{ offeringStatus }}
+							</UBadge>
+						</div>
+					</UFormField>
 				</div>
 
 				<UAlert
-					v-if="selectedOffering?.isArchived"
+					v-if="selectedOffering?.isActive"
+					title="Offering is still open"
+					description="Close the scholarship offering before generating or regenerating recommendations."
+					icon="i-lucide-info"
 					color="warning"
 					variant="soft"
-					title="Archived Offering"
-					description="You can view saved recommendations, but generation is disabled."
 				/>
 
 				<UAlert
-					v-else-if="selectedOffering?.isActive"
-					color="warning"
+					v-if="!filteredOfferings.length"
+					title="No scholarship offerings"
+					:description="`No offerings are available for ${selectedProgram}.`"
+					color="neutral"
 					variant="soft"
-					icon="i-lucide-lock"
-					title="Application Period Is Still Open"
-					description="Close the scholarship offering from Programs before generating eligibility suggestions."
 				/>
 
-				<UAlert
-					v-if="store.hasExistingRun"
-					color="info"
-					variant="soft"
-					icon="i-lucide-file-check"
-					title="Recommendation Run Already Exists"
-					description="Only one eligibility recommendation run is permitted per offering."
-				/>
+				<!-- ACTION BUTTONS -->
 
-				<div class="flex flex-wrap gap-2">
+				<div
+					v-if="selectedOffering"
+					class="flex flex-col gap-2 sm:flex-row sm:flex-wrap"
+				>
 					<UButton
-						label="Generate Recommendations"
-						icon="i-lucide-list-checks"
-						color="primary"
-						:disabled="!canGenerate"
-						:loading="store.isGenerating"
-						@click="openGenerateConfirmation"
-					/>
-
-					<UButton
-						label="Refresh Runs"
+						label="Refresh Results"
 						icon="i-lucide-refresh-cw"
 						color="neutral"
 						variant="outline"
-						:disabled="!selectedOfferingId || isBusy"
 						:loading="store.isLoading"
-						@click="refreshRuns"
+						:disabled="isBusy"
+						@click="refreshRecommendations"
 					/>
 
 					<UButton
-						label="Manage Offerings"
-						icon="i-lucide-settings"
-						color="neutral"
-						variant="outline"
-						to="/admin/scholarship"
+						v-if="store.hasLoadedRuns && !store.hasExistingRun"
+						label="Generate Recommendations"
+						icon="i-lucide-list-ordered"
+						color="primary"
+						:loading="store.isGenerating"
+						:disabled="!canGenerate"
+						@click="openConfirmation('generate')"
+					/>
+
+					<UButton
+						v-if="store.isRecoverableRun && !selectedOffering.isActive"
+						label="Regenerate Recommendations"
+						icon="i-lucide-refresh-cw"
+						color="warning"
+						variant="soft"
+						:loading="store.isRegenerating"
+						:disabled="!canRegenerate"
+						@click="openConfirmation('regenerate')"
 					/>
 				</div>
 			</div>
 		</UCard>
 
-		<!-- ELIGIBILITY INFORMATION -->
-		<UAlert
-			color="info"
-			variant="soft"
-			icon="i-lucide-info"
-			title="Manual Review Required"
-			description="New recommendations prioritize applicants with qualifying 4Ps, IP, and PWD information. The administrator remains responsible for verification and final approval."
-		/>
+		<!-- API ERROR -->
 
-		<!-- ERROR -->
 		<UAlert
 			v-if="store.error"
+			title="Recommendation Operation Notice"
+			:description="store.error.message"
+			icon="i-lucide-alert-circle"
 			color="error"
 			variant="soft"
-			title="Recommendation Error"
-			:description="store.error.message"
 		/>
 
-		<!-- LOADING -->
-		<UCard v-if="isBusy">
-			<div class="flex items-center justify-center gap-3 py-10">
+		<UAlert
+			v-if="applicantRefreshWarning"
+			title="Applicant Refresh Required"
+			:description="applicantRefreshWarning"
+			color="warning"
+			variant="soft"
+		/>
+
+		<!-- LOADING STATE -->
+
+		<UCard v-if="store.isLoading || store.isGenerating || store.isRegenerating || isSubmitting">
+			<div class="flex flex-col items-center justify-center gap-3 py-12">
 				<UIcon
 					name="i-lucide-loader-circle"
-					class="size-6 animate-spin text-primary"
+					class="size-8 animate-spin text-primary"
 				/>
 
-				<p class="text-sm text-slate-500">
+				<p class="text-sm font-medium text-slate-500">
 					{{
-						store.isGenerating
-							? "Generating eligibility suggestions..."
-							: "Loading recommendation runs..."
+						store.isRegenerating
+							? "Regenerating recommendations..."
+							: store.isGenerating
+								? "Generating recommendations..."
+								: "Loading recommendation information..."
 					}}
 				</p>
 			</div>
 		</UCard>
 
-		<!-- NO OFFERING SELECTED -->
-		<UCard v-else-if="!selectedOffering">
-			<div class="py-10 text-center">
-				<UIcon
-					name="i-lucide-list-filter"
-					class="mb-3 size-10 text-slate-400"
-				/>
+		<!-- SAVED RECOMMENDATIONS -->
 
-				<h3 class="font-semibold">Select an Offering</h3>
+		<template v-else-if="store.selectedRun">
+			<!-- RECOVERY NOTICE -->
 
-				<p class="mt-2 text-sm text-slate-500">
-					Choose a scholarship offering to view its recommendations.
-				</p>
-			</div>
-		</UCard>
-
-		<!-- NO SAVED RUN -->
-		<UCard v-else-if="store.hasLoadedRuns && !store.hasExistingRun">
-			<div class="py-10 text-center">
-				<UIcon
-					name="i-lucide-file-clock"
-					class="mb-3 size-10 text-slate-400"
-				/>
-
-				<h3 class="font-semibold">No Recommendation Run Yet</h3>
-
-				<p class="mt-2 text-sm text-slate-500">
-					Generate recommendations after the application period closes.
-				</p>
-			</div>
-		</UCard>
-
-		<!-- SAVED RUN HISTORY -->
-		<UCard v-if="store.runs.length && !isBusy">
-			<template #header>
-				<h2 class="font-semibold">Recommendation History</h2>
-			</template>
-
-			<UFormField label="Saved Recommendation Run">
-				<USelect
-					:model-value="selectedRunId"
-					:items="runOptions"
-					class="w-full"
-					@update:model-value="selectRun"
-				/>
-			</UFormField>
-
-			<div
-				v-if="store.selectedRun"
-				class="mt-4 grid gap-3 text-sm sm:grid-cols-2"
-			>
-				<div>
-					<p class="text-slate-500">Generated At</p>
-					<p class="font-medium">
-						{{ formatDate(store.selectedRun.run.generatedAt) }}
-					</p>
-				</div>
-
-				<div>
-					<p class="text-slate-500">Generated By</p>
-					<p class="font-medium">{{ generatedBy }}</p>
-				</div>
-			</div>
-		</UCard>
-
-		<template v-if="store.selectedRun && !isBusy">
 			<UAlert
-				v-if="isHistoricalRun"
+				v-if="store.isRecoverableRun"
+				title="Recommendation Recovery Available"
+				description="This run was generated using the previous minimum priority count of 1. Applicants with zero priority points may have been excluded. Regenerate the recommendations to recover remaining candidates. Finalized applications will not be modified."
+				icon="i-lucide-alert-triangle"
 				color="warning"
 				variant="soft"
-				title="Historical Recommendation Run"
-				description="This saved run uses earlier eligibility criteria. Its original ranking and historical values are preserved."
 			/>
 
-			<!-- SUMMARY CARDS -->
-			<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-				<UCard>
-					<UIcon
-						name="i-lucide-users"
-						class="size-6 text-primary"
-					/>
-					<p class="mt-2 text-xs text-slate-500">Total Suggested</p>
-					<p class="text-2xl font-bold">
-						{{ store.totalSuggested }}
-					</p>
-				</UCard>
+			<!-- CURRENT CRITERIA NOTICE -->
 
-				<UCard v-if="!isHistoricalRun">
-					<UIcon
-						name="i-lucide-award"
-						class="size-6 text-emerald-600"
-					/>
-					<p class="mt-2 text-xs text-slate-500">3 Priority Categories</p>
-					<p class="text-2xl font-bold">
-						{{ store.threePriorityCount }}
-					</p>
-				</UCard>
+			<UAlert
+				v-else-if="store.isNewCriteria"
+				title="Updated Ranking Criteria"
+				description="This ranking uses priority counts from 3 to 0. Applicants without qualifying priority categories are included at the bottom of the ranking."
+				icon="i-lucide-check-circle"
+				color="success"
+				variant="soft"
+			/>
 
-				<UCard v-if="!isHistoricalRun">
-					<UIcon
-						name="i-lucide-medal"
-						class="size-6 text-blue-600"
-					/>
-					<p class="mt-2 text-xs text-slate-500">2 Priority Categories</p>
-					<p class="text-2xl font-bold">
-						{{ store.twoPriorityCount }}
-					</p>
-				</UCard>
+			<!-- HISTORICAL CRITERIA -->
 
-				<UCard v-if="!isHistoricalRun">
-					<UIcon
-						name="i-lucide-circle-check"
-						class="size-6 text-amber-600"
-					/>
-					<p class="mt-2 text-xs text-slate-500">1 Priority Category</p>
-					<p class="text-2xl font-bold">
-						{{ store.onePriorityCount }}
-					</p>
-				</UCard>
-			</div>
+			<UAlert
+				v-else
+				title="Historical Recommendation Run"
+				description="This run was generated using historical eligibility criteria. Its saved ranking is preserved and is not eligible for zero-point recovery."
+				icon="i-lucide-history"
+				color="neutral"
+				variant="soft"
+			/>
 
-			<!-- RECOMMENDATION TABLE -->
+			<!-- RUN INFORMATION -->
+
 			<UCard>
-				<template #header>
-					<div class="flex flex-wrap items-center justify-between gap-3">
-						<div>
-							<h2 class="font-semibold">Ranked Applicant Recommendations</h2>
+				<div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+					<UFormField label="Saved Run">
+						<USelect
+							:model-value="selectedRunId"
+							:items="runOptions"
+							:disabled="isBusy"
+							class="w-full"
+							@update:model-value="changeRun"
+						/>
+					</UFormField>
 
-							<p class="text-sm text-slate-500">Ranking provided by the backend.</p>
+					<div>
+						<p class="text-sm font-medium text-slate-500">Generated At</p>
+
+						<p class="mt-2 text-sm font-semibold">
+							{{ formatDate(store.selectedRun.run.generatedAt) }}
+						</p>
+					</div>
+
+					<div>
+						<p class="text-sm font-medium text-slate-500">Minimum Priority Count</p>
+
+						<p class="mt-2 text-sm font-semibold">
+							{{ store.selectedRun.run.criteriaSnapshot.minimumPriorityCount ?? "Historical" }}
+						</p>
+					</div>
+				</div>
+			</UCard>
+
+			<!-- STATISTICS -->
+
+			<div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+				<div
+					v-for="stat in statistics"
+					:key="stat.label"
+					class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+				>
+					<div class="flex flex-col gap-3">
+						<div :class="['flex size-10 items-center justify-center rounded-lg', stat.background]">
+							<UIcon
+								:name="stat.icon"
+								:class="['size-5', stat.color]"
+							/>
 						</div>
 
-						<UBadge
-							color="primary"
-							variant="soft"
-						>
-							{{ store.totalSuggested }} suggested
-						</UBadge>
+						<div>
+							<p class="text-xs font-medium text-slate-500">
+								{{ stat.label }}
+							</p>
+
+							<p class="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+								{{ stat.value }}
+							</p>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- APPLICANTS TABLE -->
+
+			<UCard>
+				<template #header>
+					<div class="space-y-4">
+						<div>
+							<h2 class="font-semibold text-slate-900 dark:text-white">Ranked Applicants</h2>
+
+							<p class="mt-1 text-sm text-slate-500">
+								Review the saved applicant ranking generated by the backend.
+							</p>
+						</div>
+
+						<div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+							<UInput
+								v-model="search"
+								icon="i-lucide-search"
+								placeholder="Search applicant..."
+								class="w-full sm:flex-1"
+							/>
+
+							<USelect
+								v-model="priorityFilter"
+								:items="priorityOptions"
+								class="w-full sm:w-48"
+							/>
+
+							<USelect
+								v-model="pageSize"
+								:items="pageSizeOptions"
+								class="w-full sm:w-36"
+							/>
+						</div>
 					</div>
 				</template>
 
-				<div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-					<table class="w-full min-w-[850px] text-left text-sm">
-						<thead class="bg-slate-50 dark:bg-slate-800">
-							<tr>
-								<th class="p-3">Rank</th>
-								<th class="p-3">Applicant</th>
-								<th class="p-3">Course</th>
-								<th class="p-3">Priority Evidence</th>
-								<th class="p-3">Priority Count</th>
-								<th
-									v-if="isHistoricalRun"
-									class="p-3"
-								>
-									GWA
-								</th>
-								<th
-									v-if="isHistoricalRun"
-									class="p-3"
-								>
-									Annual Family Income
-								</th>
-								<th class="p-3">Status</th>
-							</tr>
-						</thead>
+				<!-- TABLE -->
 
-						<tbody>
-							<tr
-								v-for="entry in rankedSuggestions"
-								:key="entry.application.id"
-								class="border-t border-slate-200 dark:border-slate-800"
-							>
-								<td class="p-3">
-									<UBadge
-										color="neutral"
-										variant="soft"
-									>
-										#{{ entry.rank }}
-									</UBadge>
-								</td>
-
-								<td class="p-3 font-medium">
-									{{ fullName(entry.application) }}
-								</td>
-
-								<td class="p-3">
-									{{
-										// eslint-disable-next-line vue/operator-linebreak
-										entry.application.course?.abbreviation ||
-										// eslint-disable-next-line vue/operator-linebreak
-										entry.application.course?.name ||
-										"N/A"
-									}}
-								</td>
-
-								<td class="p-3">
-									<div class="flex flex-wrap gap-1">
-										<UBadge
-											v-for="(proof, index) in entry.priorityProofs"
-											:key="index"
-											:color="getProofColor(proof)"
-											variant="soft"
-										>
-											{{ getProofLabel(proof) }}
-										</UBadge>
-
-										<span
-											v-if="!entry.priorityProofs.length"
-											class="text-slate-500"
-										>
-											None recorded
-										</span>
-									</div>
-								</td>
-
-								<td class="p-3 font-semibold">
-									{{ entry.priorityCount }}
-								</td>
-
-								<td
-									v-if="isHistoricalRun"
-									class="p-3"
-								>
-									{{ entry.gwa ?? "N/A" }}
-								</td>
-
-								<td
-									v-if="isHistoricalRun"
-									class="p-3"
-								>
-									{{ formatCurrency(entry.annualFamilyIncome) }}
-								</td>
-
-								<td class="p-3">
-									<UBadge
-										:color="getStatusColor(entry.application.status)"
-										variant="soft"
-									>
-										{{ entry.application.status.replaceAll("_", " ") }}
-									</UBadge>
-								</td>
-							</tr>
-
-							<tr v-if="!rankedSuggestions.length">
-								<td
-									:colspan="isHistoricalRun ? 8 : 6"
-									class="p-8 text-center text-slate-500"
-								>
-									This saved run contains no suggested applicants.
-								</td>
-							</tr>
-						</tbody>
-					</table>
-				</div>
-
-				<div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-					<p class="text-xs text-slate-500">
-						Recommendations do not constitute scholarship approval.
-					</p>
-
-					<UButton
-						label="Review Applicants"
-						icon="i-lucide-arrow-right"
-						color="primary"
-						to="/admin/applicants"
+				<div class="min-w-0 overflow-x-auto">
+					<UTable
+						:data="paginatedSuggestions"
+						:columns="columns"
+						class="min-w-full"
 					/>
 				</div>
+
+				<!-- EMPTY STATE -->
+
+				<div
+					v-if="!filteredSuggestions.length"
+					class="flex flex-col items-center gap-2 py-8 text-center"
+				>
+					<UIcon
+						name="i-lucide-users"
+						class="size-8 text-slate-400"
+					/>
+
+					<p class="text-sm font-medium text-slate-600 dark:text-slate-300">No applicants found</p>
+
+					<p class="text-xs text-slate-500">
+						The saved ranking is empty or no applicants match your filters.
+					</p>
+				</div>
+
+				<!-- PAGINATION -->
+
+				<template #footer>
+					<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						<p class="text-sm text-slate-500">
+							Showing
+							{{ firstDisplayed }}
+							to
+							{{ lastDisplayed }}
+							of
+							{{ filteredSuggestions.length }}
+							applicants
+						</p>
+
+						<UPagination
+							v-if="filteredSuggestions.length > pageSize"
+							v-model:page="page"
+							:total="filteredSuggestions.length"
+							:items-per-page="pageSize"
+							:sibling-count="1"
+						/>
+					</div>
+				</template>
 			</UCard>
 		</template>
 
-		<!-- GENERATION CONFIRMATION -->
+		<!-- NO SAVED RUN -->
+
+		<UCard v-else-if="selectedOffering && store.hasLoadedRuns && !store.hasExistingRun">
+			<div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
+				<div
+					class="flex size-14 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800"
+				>
+					<UIcon
+						name="i-lucide-list-ordered"
+						class="size-7 text-slate-500"
+					/>
+				</div>
+
+				<h3 class="font-semibold text-slate-900 dark:text-white">No Recommendations Generated</h3>
+
+				<p class="max-w-md text-sm text-slate-500">
+					{{
+						selectedOffering.isActive
+							? "Close this scholarship offering before generating recommendations."
+							: "Generate recommendations to rank all pending applicants based on their qualifying priority categories."
+					}}
+				</p>
+
+				<UButton
+					v-if="!selectedOffering.isActive"
+					label="Generate Recommendations"
+					icon="i-lucide-list-ordered"
+					:disabled="!canGenerate"
+					@click="openConfirmation('generate')"
+				/>
+			</div>
+		</UCard>
+
+		<!-- CONFIRMATION MODAL -->
+
 		<UModal
-			v-model:open="showGenerateModal"
-			title="Generate Eligibility Recommendations"
-			description="Confirm the generation of a saved recommendation run."
-			:dismissible="!store.isGenerating"
+			v-model:open="showConfirmModal"
+			:title="confirmationTitle"
+			:description="confirmationDescription"
+			:dismissible="!isBusy"
 		>
 			<template #body>
 				<div class="space-y-4">
 					<UAlert
+						v-if="confirmAction === 'regenerate'"
+						title="Existing Ranking Will Be Replaced"
+						description="The previous ranking will not be retained as a separate history entry. Approved and rejected applications, payouts, and budget reservations will not be modified."
+						icon="i-lucide-alert-triangle"
 						color="warning"
 						variant="soft"
-						icon="i-lucide-alert-triangle"
-						title="One-Time Generation"
-						description="Only one recommendation run can be generated for this offering, even if no applicants qualify."
 					/>
 
-					<div class="space-y-2 rounded-lg bg-slate-50 p-4 text-sm dark:bg-slate-800">
-						<p v-if="selectedOffering">
-							<b>Program:</b>
-							{{ getProgramName(selectedOffering) }}
-						</p>
+					<UAlert
+						v-else
+						title="One Saved Run Per Offering"
+						description="Generation saves the ranking and moves pending applicants to under review. Even an empty ranking may be saved."
+						icon="i-lucide-info"
+						color="info"
+						variant="soft"
+					/>
 
-						<p>
-							<b>School Year:</b>
-							{{ selectedOffering?.schoolYear }}
-						</p>
+					<div class="rounded-lg bg-slate-50 p-4 text-sm dark:bg-slate-800">
+						<div class="flex justify-between gap-3">
+							<span class="text-slate-500"> Program </span>
+
+							<span class="font-medium">
+								{{ selectedProgram }}
+							</span>
+						</div>
+
+						<div class="mt-2 flex justify-between gap-3">
+							<span class="text-slate-500"> Academic Year </span>
+
+							<span class="font-medium">
+								{{ selectedOffering?.schoolYear }}
+							</span>
+						</div>
+
+						<div
+							v-if="confirmAction === 'regenerate'"
+							class="mt-2 flex justify-between gap-3"
+						>
+							<span class="text-slate-500"> Current Ranked Applicants </span>
+
+							<span class="font-medium">
+								{{ store.totalSuggested }}
+							</span>
+						</div>
 					</div>
 
-					<p class="text-sm text-slate-600 dark:text-slate-300">
-						The backend will evaluate pending applications using qualifying 4Ps, IP, and PWD
-						information. Suggested applicants will be moved to Under Review.
-					</p>
-
-					<p class="text-sm font-medium">No applicants will be automatically approved.</p>
+					<p class="text-sm text-slate-500">Are you sure you want to continue?</p>
 				</div>
 			</template>
 
@@ -822,17 +1168,16 @@ const generatedBy = computed(() => {
 						label="Cancel"
 						color="neutral"
 						variant="outline"
-						:disabled="store.isGenerating"
-						@click="showGenerateModal = false"
+						:disabled="isBusy"
+						@click="showConfirmModal = false"
 					/>
 
 					<UButton
-						label="Confirm Generation"
-						icon="i-lucide-check"
-						color="primary"
-						:loading="store.isGenerating"
-						:disabled="!canGenerate"
-						@click="generateRecommendations"
+						:label="confirmAction === 'generate' ? 'Generate' : 'Regenerate'"
+						:color="confirmAction === 'regenerate' ? 'warning' : 'primary'"
+						:loading="isBusy"
+						:disabled="isBusy"
+						@click="executeAction"
 					/>
 				</div>
 			</template>

@@ -13,13 +13,8 @@ const api = () => {
 };
 
 /* =========================
-	 GENERATE SUGGESTIONS
+   GENERATE SUGGESTIONS
 ========================= */
-
-// POST /api/v1/program-offerings/:id/eligibility-suggestions/generate
-// Admin and personnel only.
-// Offering must be inactive.
-// No request body required.
 
 function generate(offeringId: string): Promise<EligibilityRunDetail> {
 	return $fetch(`/api/v1/program-offerings/${offeringId}/eligibility-suggestions/generate`, {
@@ -30,10 +25,8 @@ function generate(offeringId: string): Promise<EligibilityRunDetail> {
 }
 
 /* =========================
-	 GET SAVED RUNS
+   GET SAVED RUNS
 ========================= */
-
-// GET /api/v1/program-offerings/:id/eligibility-suggestions/runs
 
 function index(offeringId: string): Promise<EligibilityRunListResponse> {
 	return $fetch(`/api/v1/program-offerings/${offeringId}/eligibility-suggestions/runs`, {
@@ -43,10 +36,8 @@ function index(offeringId: string): Promise<EligibilityRunListResponse> {
 }
 
 /* =========================
-	 GET SPECIFIC RUN
+   GET SPECIFIC RUN
 ========================= */
-
-// GET /api/v1/program-offerings/:id/eligibility-suggestions/runs/:runId
 
 function show(offeringId: string, runId: string): Promise<EligibilityRunDetail> {
 	return $fetch(`/api/v1/program-offerings/${offeringId}/eligibility-suggestions/runs/${runId}`, {
@@ -55,8 +46,24 @@ function show(offeringId: string, runId: string): Promise<EligibilityRunDetail> 
 	});
 }
 
+/* =========================
+   RECOVER EXISTING RUN
+========================= */
+
+function regenerate(offeringId: string, runId: string): Promise<EligibilityRunDetail> {
+	return $fetch(
+		`/api/v1/program-offerings/${offeringId}/eligibility-suggestions/runs/${runId}/regenerate`,
+		{
+			...api(),
+			method: "POST",
+			retry: 0,
+		},
+	);
+}
+
 export const eligibilitySuggestionService = {
 	generate,
 	index,
 	show,
+	regenerate,
 };
