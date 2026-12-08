@@ -12,18 +12,22 @@ definePageMeta({
 });
 
 const scholarshipStore = useScholarshipStore();
+
 const offeringStore = useScholarshipOfferingStore();
+
 const eligibilityStore = useEligibilitySuggestionStore();
 
 const isLoading = ref(true);
+
 const loadError = ref<string | null>(null);
 
-async function loadData() {
-	if (eligibilityStore.isGenerating || eligibilityStore.isLoading) {
-		return;
-	}
+/* =========================
+   LOAD SCHOLARSHIP DATA
+========================= */
 
+async function loadData() {
 	isLoading.value = true;
+
 	loadError.value = null;
 
 	try {
@@ -63,6 +67,7 @@ onMounted(loadData);
 <template>
 	<div class="h-full min-w-0 space-y-6 overflow-y-auto bg-slate-50 p-3 sm:p-6 dark:bg-slate-950">
 		<!-- PAGE HEADER -->
+
 		<div
 			class="rounded-lg bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
 		>
@@ -76,7 +81,7 @@ onMounted(loadData);
 						</h1>
 
 						<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-							Generate and review TES and TDP eligibility recommendations using qualifying priority
+							Generate and review TES and TDP applicant rankings based on qualifying priority
 							categories.
 						</p>
 					</div>
@@ -88,13 +93,14 @@ onMounted(loadData);
 					color="neutral"
 					variant="outline"
 					:loading="isLoading"
-					:disabled="isLoading || eligibilityStore.isGenerating || eligibilityStore.isLoading"
+					:disabled="isLoading || eligibilityStore.isBusy"
 					@click="loadData"
 				/>
 			</div>
 		</div>
 
 		<!-- LOADING -->
+
 		<div
 			v-if="isLoading"
 			class="flex items-center justify-center gap-3 py-12"
@@ -108,6 +114,7 @@ onMounted(loadData);
 		</div>
 
 		<!-- ERROR -->
+
 		<UAlert
 			v-else-if="loadError"
 			title="Unable to Load Recommendations"
@@ -117,11 +124,14 @@ onMounted(loadData);
 		/>
 
 		<!-- RECOMMENDATIONS -->
+
 		<ApplicantRecommendations
 			v-else
 			:offerings="offeringStore.offerings"
 			:scholarship-programs="scholarshipStore.items"
 		/>
+
+		<!-- PAGINATION WARNING -->
 
 		<p
 			v-if="!isLoading && offeringStore.meta?.hasNext"
@@ -130,9 +140,21 @@ onMounted(loadData);
 			Only the first 100 scholarship offerings are displayed.
 		</p>
 
-		<p class="text-xs text-slate-500">
-			Eligibility recommendations are generated and saved by the backend. Final scholarship
-			decisions remain with the administrator.
-		</p>
+		<!-- DISCLAIMER -->
+
+		<div
+			class="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+		>
+			<UIcon
+				name="i-lucide-info"
+				class="mt-0.5 size-4 shrink-0 text-slate-500"
+			/>
+
+			<p class="text-xs text-slate-500">
+				Recommendations include all pending applicants, including those without priority categories,
+				when generated using the latest criteria. Rankings are generated and saved by the backend.
+				Final scholarship decisions remain with authorized scholarship personnel.
+			</p>
+		</div>
 	</div>
 </template>
