@@ -96,18 +96,7 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 					/>
 				</template>
 
-				<template #footer>
-					<div class="text-center">
-						<p class="text-sm text-muted">Authorized administrators and personnel only.</p>
-
-						<NuxtLink
-							to="/user-login"
-							class="mt-3 inline-block text-sm font-medium text-primary hover:underline"
-						>
-							Student Login
-						</NuxtLink>
-					</div>
-				</template>
+				<template #footer> </template>
 			</UAuthForm>
 		</UPageCard>
 	</div>
