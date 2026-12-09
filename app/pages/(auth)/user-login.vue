@@ -108,18 +108,6 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 				>
 					Register here
 				</NuxtLink>
-
-				<div class="mt-4 flex justify-center">
-					<NuxtLink to="/login">
-						<UButton
-							variant="ghost"
-							size="sm"
-							icon="i-lucide-shield"
-						>
-							Admin / Personnel Login
-						</UButton>
-					</NuxtLink>
-				</div>
 			</div>
 		</UPageCard>
 	</div>
